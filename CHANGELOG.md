@@ -101,6 +101,11 @@ following outputs change.
 - Licence fields of the test modules (CC BY-NC-SA 4.0 like the package), licence fields of the
   FreeCAD project, and metadata of the README images removed.
 
+### Contributors
+- **David Stebich** wrote the first version of the ArUco camera data source
+  (`jts/aruco_camera.py`), including reading the multimodal JTS-MM `session.h5`, and the static
+  figure export without Chrome (`jts/plotly_visualization.py`).
+
 ---
 
 ## [1.1.1] - 2026-02-04

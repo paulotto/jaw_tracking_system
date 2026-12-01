@@ -15,7 +15,7 @@ For LaTeX integration, the module can export to:
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
-__credits__ = ["Paul-Otto Müller"]
+__credits__ = ["Paul-Otto Müller", "David Stebich"]   # static figure export without Chrome: David Stebich
 __license__ = "CC BY-NC-SA 4.0"
 __version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"

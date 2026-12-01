@@ -34,7 +34,7 @@ that the existing calibration / relative-motion machinery
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
-__credits__ = ["Paul-Otto Müller"]
+__credits__ = ["David Stebich", "Paul-Otto Müller"]   # first version of this data source: David Stebich
 __license__ = "CC BY-NC-SA 4.0"
 __version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"
