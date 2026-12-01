@@ -21,7 +21,7 @@ Files updated:
     - jts/*.py (9 modules): __version__, __copyright__, __date__
     - jts/__init__.py: __version__, __copyright__
     - examples/*.py (2 files): __version__, __copyright__, __date__
-    - tests/*.py (14 files): __version__, __copyright__, __date__
+    - tests/*.py (15 files): __version__, __copyright__, __date__
     - setup.py: version variable
     - CITATION.cff: version, date-released
     - README.md: the tag in the GitHub links (``.../blob/vX.Y.Z/...``), which
@@ -73,6 +73,7 @@ PYTHON_FILES = [
     "tests/test_cli_template.py",
     "tests/test_quaternion_sign.py",
     "tests/test_session_readers.py",
+    "tests/test_legacy_split_files.py",
     "tests/synthetic_qtm.py",
 ]
 

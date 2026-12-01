@@ -1412,6 +1412,36 @@ def find_trajectory_groups(
     return found
 
 
+def is_legacy_split_group(group: h5py.Group) -> bool:
+    """
+    True for a trajectory group of a split file written by JTS 1.1.1.
+
+    Those files stored the quaternions scalar-last ``[x, y, z, w]``. They are
+    recognized by the file attribute ``split_from`` without the group
+    attribute ``interval_basis``, which every split of JTS 1.2.0 and later
+    writes.
+    """
+    return "split_from" in group.file.attrs and "interval_basis" not in group.attrs
+
+
+def _read_rotations(group: h5py.Group) -> np.ndarray:
+    """
+    The ``rotations`` dataset of a trajectory group, quaternions scalar-first.
+
+    Quaternions of a JTS 1.1.1 split file (scalar-last) are reordered to
+    ``[w, x, y, z]`` with a warning.
+    """
+    data = group["rotations"][()]
+    if data.ndim == 2 and data.shape[1] == 4 and is_legacy_split_group(group):
+        logger.warning(
+            f"{group.file.filename}:{group.name} is a split file of JTS 1.1.1 with "
+            "scalar-last quaternions. They are read as [w, x, y, z] after reordering. "
+            "Split the export again with JTS 1.2.0 or later to update the file."
+        )
+        data = data[:, [3, 0, 1, 2]]
+    return data
+
+
 def _frame_datasets_of(group: h5py.Group, n: int) -> Dict[str, np.ndarray]:
     """Per-row datasets of a trajectory group (``source_frame``, ``valid``, ``t_master_us``, extras)."""
     out: Dict[str, np.ndarray] = {}
@@ -1655,7 +1685,7 @@ def load_hdf5_transformations(
 
             # Load rotations
             if "rotations" in group:  # type: ignore
-                rotations_data = group["rotations"][:]  # type: ignore
+                rotations_data = _read_rotations(group)  # type: ignore
 
                 # Determine format and convert if needed
                 if rotations_data.shape[1] == 4:  # type: ignore # Quaternions (scalar-first format)

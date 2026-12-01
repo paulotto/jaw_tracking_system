@@ -84,7 +84,7 @@ class JawMotionVisualizer:
                 # Load rotations (quaternions or matrices). Frames without a pose
                 # (NaN or zero-norm quaternion) stay NaN, so the plotted traces
                 # show a gap there instead of a made-up identity rotation.
-                rotations_data = group['rotations'][:]  # type: ignore
+                rotations_data = hlp._read_rotations(group)  # type: ignore
                 if rotations_data.shape[1] == 4:  # Quaternions  # type: ignore
                     rotations = hlp.quaternions_to_rotations(rotations_data)
                 else:  # Already rotation matrices
