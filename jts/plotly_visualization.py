@@ -909,7 +909,10 @@ def visualize_hdf5_file(hdf5_path: Union[str, Path],
             fig_anim.show()
 
         if output_dir:
-            anim_path = output_dir / f"{base_name}_{anim_group}_animation.html"
+            # Group paths of a session.h5 (jts/T_...) contain "/", which is not
+            # part of a file name.
+            anim_name = anim_group.strip("/").replace("/", "_")
+            anim_path = output_dir / f"{base_name}_{anim_name}_animation.html"
             fig_anim.write_html(anim_path)
             logger.info(f"Saved animation to: {anim_path}")
 

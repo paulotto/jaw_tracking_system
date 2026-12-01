@@ -136,3 +136,14 @@ def test_append_into_a_group_jts_did_not_write_keeps_its_contents(session):
                               parent_group="optical")
     with h5py.File(session, "r") as f:
         assert set(f["optical"]) == {"pose_cra", "t_master_us", RAW}
+
+
+def test_plotly_animation_of_a_session_group(session, tmp_path):
+    """The animation file name of a group below /jts has no subfolder."""
+    pytest.importorskip("plotly")
+    from jts.plotly_visualization import visualize_hdf5_file
+
+    out = tmp_path / "out"
+    visualize_hdf5_file(session, output_dir=out, show_interactive=False, export_formats=[],
+                        create_animation=True)
+    assert (out / f"session_jts_{RAW}_animation.html").is_file()
