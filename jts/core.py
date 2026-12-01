@@ -81,9 +81,14 @@ class FrameInterval:
     """
     Represents a frame interval with start and end frames.
 
+    Both ends are inclusive: ``[start, end]`` covers ``end - start + 1`` frames.
+    Every JTS frame interval follows this convention (config intervals,
+    ``compute_relative_transformations``, ``T_from_rigid_body``, the streaming
+    window size and ``split_hdf5_by_sub_experiments``).
+
     Attributes:
         start: Starting frame number
-        end: Ending frame number
+        end: Ending frame number (inclusive)
         name: Optional name for the interval
     """
     start: int
@@ -468,7 +473,7 @@ class QualysisMotionCaptureData(MotionCaptureData):
             Relative transformations of shape (N, 4, 4) representing T_body1_body2
         """
         rb_list = [self.rigid_bodies[body1], self.rigid_bodies[body2]]
-        frame_intervals = [frame_interval.to_tuple()] if frame_interval else [(0, self.total_frames)]
+        frame_intervals = [frame_interval.to_tuple()] if frame_interval else [(0, self.total_frames - 1)]
 
         result = qtm.QualysisData.compute_relative_transformations(rb_list, frame_intervals)  # Use qtm module
         key = list(result.keys())[0]

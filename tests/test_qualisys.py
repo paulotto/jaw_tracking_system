@@ -75,3 +75,44 @@ def test_T_from_rigid_body():
     assert T_seq.shape == (N, 4, 4)
     np.testing.assert_allclose(T_seq[:, :3, 3], pos)
     np.testing.assert_allclose(T_seq[:, :3, :3], rot)
+
+
+def test_frame_interval_ends_are_inclusive():
+    """
+    Test the inclusive frame-interval convention:
+    - T_from_rigid_body and compute_relative_transformations return the same
+      number of frames, end - start + 1, for the same interval.
+    """
+    N = 20
+    pos = np.arange(N * 3, dtype=float).reshape(N, 3)
+    rot = np.tile(np.eye(3), (N, 1, 1))
+    rb1 = qtm.RigidBody(name="A", positions=np.zeros((N, 3)), rotations=rot)
+    rb2 = qtm.RigidBody(name="B", positions=pos, rotations=rot)
+
+    T_seq = qtm.T_from_rigid_body(rb2, (5, 9))
+    rel = qtm.QualysisData.compute_relative_transformations([rb1, rb2], [(5, 9)])["5-9"]["A-B"]
+    assert T_seq.shape[0] == rel.shape[0] == 5
+    np.testing.assert_allclose(T_seq[-1, :3, 3], pos[9])
+    np.testing.assert_allclose(rel[:, :3, 3], pos[5:10])
+
+
+def test_relative_transforms_keep_nan_frames():
+    """
+    Test NaN handling of the relative transforms:
+    - A frame without a pose of either body gives a NaN relative pose.
+    - The averaged transform ignores NaN frames.
+    """
+    N = 6
+    rot = np.tile(np.eye(3), (N, 1, 1))
+    pos = np.tile([1.0, 2.0, 3.0], (N, 1))
+    pos[2] = np.nan
+    rb1 = qtm.RigidBody(name="A", positions=np.zeros((N, 3)), rotations=rot.copy())
+    rb2 = qtm.RigidBody(name="B", positions=pos, rotations=rot.copy())
+
+    rel = qtm.QualysisData.compute_relative_transformations([rb1, rb2], [(0, N - 1)])
+    T = rel[f"0-{N - 1}"]["A-B"]
+    assert np.isnan(T[2]).all()
+    assert np.isfinite(np.delete(T, 2, axis=0)).all()
+
+    avg = qtm.QualysisData.compute_average_transformations([rb1, rb2], [(0, N - 1)])
+    np.testing.assert_allclose(avg[f"0-{N - 1}"]["A-B"][:3, 3], [1.0, 2.0, 3.0])

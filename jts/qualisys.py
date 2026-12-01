@@ -257,7 +257,12 @@ class QualysisData:
                         np.isnan(rot1).any(axis=(1, 2)) | np.isnan(rot2).any(axis=(1, 2)))
             if nan_mask.any():
                 nan_frames = np.where(nan_mask)[0] + start_frame
-                logger.warning(f"NaN values detected in frames: {nan_frames}")
+                shown = ", ".join(str(int(x)) for x in nan_frames[:8])
+                more = f", … (+{nan_frames.size - 8})" if nan_frames.size > 8 else ""
+                logger.warning(
+                    f"{rb1.name}-{rb2.name}: {nan_frames.size}/{len(pos1)} NaN frames "
+                    f"in [{start_frame}, {end_frame}]: {shown}{more}"
+                )
 
         # Compute relative transformations
         num_frames = pos1.shape[0]
@@ -266,9 +271,13 @@ class QualysisData:
         for k in range(num_frames):
             T1 = hlp.build_transform(pos1[k], rot1[k])
             T2 = hlp.build_transform(pos2[k], rot2[k])
-
-            # T_1_2 = inv(T1) @ T2
-            relative_transforms[k] = np.linalg.inv(T1) @ T2
+            if not (np.isfinite(T1).all() and np.isfinite(T2).all()):
+                relative_transforms[k] = np.nan
+                continue
+            try:
+                relative_transforms[k] = np.linalg.inv(T1) @ T2
+            except np.linalg.LinAlgError:
+                relative_transforms[k] = np.full((4, 4), np.nan)
 
         return relative_transforms
 
@@ -291,8 +300,19 @@ class QualysisData:
             average_transformations[interval_key] = {}
 
             for pair_key, transforms in pairs.items():
-                # Average the transformations
-                avg_transform = np.mean(transforms, axis=0)
+                finite = np.isfinite(transforms).reshape(len(transforms), -1).all(axis=1)
+                if not np.any(finite):
+                    raise ValueError(
+                        f"No finite {pair_key} poses in interval {interval_key} "
+                        f"(all frames dropped as NaN)"
+                    )
+                dropped = int(np.size(finite) - np.count_nonzero(finite))
+                if dropped:
+                    logger.warning(
+                        f"Averaging {pair_key} over {int(np.count_nonzero(finite))} "
+                        f"finite frames in {interval_key} ({dropped} NaN dropped)"
+                    )
+                avg_transform = np.mean(transforms[finite], axis=0)
 
                 # Ensure valid transformation matrix
                 avg_transform[:3, :3] = hlp.ensure_orthonormal(avg_transform[:3, :3])
@@ -321,8 +341,11 @@ class QualysisDataPlotUtils:
         """
         rigid_bodies = self.data.rigid_bodies
 
-        # Determine frame range
-        start_frame, end_frame = frame_interval if frame_interval else (0, None)
+        # Determine frame range (inclusive end, like every JTS frame interval)
+        if frame_interval:
+            start_frame, end_frame = int(frame_interval[0]), int(frame_interval[1]) + 1
+        else:
+            start_frame, end_frame = 0, None
 
         if three_d:
             self._plot_3d_trajectories(rigid_bodies, start_frame, end_frame)
@@ -385,12 +408,16 @@ def T_from_rigid_body(rigid_body: RigidBody,
 
     Args:
         rigid_body: RigidBody object
-        frame_interval: Optional (start, end) frames
+        frame_interval: Optional (start, end) frames, both inclusive (the JTS
+            convention, same as ``compute_relative_transformations``)
 
     Returns:
         Array of shape (N, 4, 4) transformation matrices
     """
-    start, end = frame_interval if frame_interval else (0, None)
+    if frame_interval:
+        start, end = int(frame_interval[0]), int(frame_interval[1]) + 1
+    else:
+        start, end = 0, None
 
     positions = rigid_body.positions[start:end]  # type: ignore
     rotations = rigid_body.rotations[start:end]  # type: ignore
