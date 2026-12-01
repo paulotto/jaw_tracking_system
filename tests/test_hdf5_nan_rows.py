@@ -174,3 +174,55 @@ def test_plotly_static_export_without_chrome(tmp_path, monkeypatch):
             viz.export_for_latex(fig, tmp_path / f"{name}.{fmt}", format=fmt)
             assert (tmp_path / f"{name}.{fmt}").stat().st_size > 0
     assert "<svg" in (tmp_path / "d.svg").read_text()
+
+
+def _connected_export(path):
+    """Export of two connected intervals (source frames 100..109 and 200..209,
+    two bridge rows), 1 mm per source frame along x, without t_master_us.
+    """
+    frames = np.r_[np.arange(100, 110), [-1, -1], np.arange(200, 210)]
+    x = np.interp(np.arange(frames.size), np.flatnonzero(frames >= 0), frames[frames >= 0])
+    T = np.tile(np.eye(4), (frames.size, 1, 1))
+    T[:, 0, 3] = x
+    valid = frames >= 0
+    hlp.store_transformations([T], [RATE], path, group_names=["g"], derivative_order=2,
+                              frame_datasets=[{"source_frame": frames, "valid": valid}])
+    return T, frames
+
+
+def test_split_selects_rows_by_source_frame(tmp_path):
+    import json
+
+    path = tmp_path / "jaw_motion.h5"
+    _connected_export(path)
+    out = hlp.split_hdf5_by_sub_experiments(path, sub_experiments={"a": [105, 205]},
+                                            output_dir=tmp_path / "split")
+    # Same result through a config file, whose frame_interval sets frame_offset.
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"analysis": {"experiment": {
+        "frame_interval": [100, 209], "sub_experiments": {"b": [105, 205]}}}}))
+    out.update(hlp.split_hdf5_by_sub_experiments(path, config_file=cfg,
+                                                 output_dir=tmp_path / "split"))
+    expected = np.r_[np.arange(105, 110), [-1, -1], np.arange(200, 206)]
+    for name in ("a", "b"):
+        with h5py.File(out[name], "r") as f:
+            g = f["g"]
+            np.testing.assert_array_equal(g["source_frame"][()], expected)
+            np.testing.assert_array_equal(g["valid"][()], expected >= 0)
+            assert g["source_frame"].attrs["note"].startswith("frame index")
+            assert g.attrs["derivative_time_basis"] == "source_frame"
+            assert g.attrs["interval_basis"] == "source_frame"
+            # 1 mm per source frame at 50 Hz, also across the bridge
+            np.testing.assert_allclose(g["translational_derivative_order_1"][:, 0], RATE, rtol=1e-9)
+            np.testing.assert_allclose(g["translations"][:, 0][[0, -1]], [105.0, 205.0])
+
+
+def test_split_concatenates_source_intervals(tmp_path):
+    path = tmp_path / "jaw_motion.h5"
+    _connected_export(path)
+    out = hlp.split_hdf5_by_sub_experiments(
+        path, sub_experiments={"c": [[100, 102], [207, 209]]}, output_dir=tmp_path / "split")
+    with h5py.File(out["c"], "r") as f:
+        np.testing.assert_array_equal(f["g/source_frame"][()], [100, 101, 102, 207, 208, 209])
+        # The bridge rows lie outside both intervals and are not copied.
+        assert f["g/translations"].shape == (6, 3)

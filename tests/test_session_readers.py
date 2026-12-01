@@ -95,6 +95,9 @@ def test_split_session(session, tmp_path):
                                             output_dir=tmp_path / "split")
     with h5py.File(out["a"], "r") as f:
         assert f[f"jts/{RAW}/translations"].shape == (11, 3)
+        np.testing.assert_array_equal(f[f"jts/{RAW}/source_frame"][()], np.arange(2, 13))
+        np.testing.assert_allclose(f[f"jts/{RAW}/t_master_us"][()], np.arange(2, 13) * 1e4)
+        assert f[f"jts/{RAW}"].attrs["derivative_time_basis"] == "t_master_us"
 
 
 def test_precision_analysis_on_session(session):

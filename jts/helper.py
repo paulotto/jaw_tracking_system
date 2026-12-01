@@ -1056,15 +1056,7 @@ def _store_single_transformation(
             raise ValueError(
                 f"frame dataset '{key}' has {arr.shape[:1]} rows, {group_name} has {len(T_t)}"
             )
-        ds = group.create_dataset(key, data=arr)
-        if key == "t_master_us":
-            ds.attrs["unit"] = "us"
-            ds.attrs["note"] = (
-                "acquisition time of the source frame on the data source clock; "
-                "NaN = synthetic transition frame"
-            )
-        elif key == "source_frame":
-            ds.attrs["note"] = "frame index in the data source; -1 = synthetic transition frame"
+        _annotate_frame_dataset(group.create_dataset(key, data=arr), key)
 
     # Compute and store derivatives if requested
     if derivative_order > 0:
@@ -1075,6 +1067,18 @@ def _store_single_transformation(
         group.attrs["derivative_time_basis"] = basis
         _store_derivatives(group, T_t, store_as_quaternion, derivative_order,
                            time_s=time_s, scale_factor=scale_factor, unit=unit or "mm")
+
+
+def _annotate_frame_dataset(ds: h5py.Dataset, key: str) -> None:
+    """Unit and note attributes of the per-row datasets JTS writes itself."""
+    if key == "t_master_us":
+        ds.attrs["unit"] = "us"
+        ds.attrs["note"] = (
+            "acquisition time of the source frame on the data source clock; "
+            "NaN = synthetic transition frame"
+        )
+    elif key == "source_frame":
+        ds.attrs["note"] = "frame index in the data source; -1 = synthetic transition frame"
 
 
 def derivative_time_axis(
@@ -1997,6 +2001,19 @@ def compare_hdf5_trajectories(
     return fig, axes
 
 
+def _rows_of_source_interval(source_frame: np.ndarray, start: int, end: int) -> np.ndarray:
+    """Rows whose source frame lies in ``[start, end]``, plus synthetic rows between two such rows."""
+    src = np.asarray(source_frame, dtype=np.int64).reshape(-1)
+    real = src >= 0
+    sel = real & (src >= start) & (src <= end)
+    idx = np.arange(src.size)
+    prev_real = np.maximum.accumulate(np.where(real, idx, -1))
+    next_real = np.minimum.accumulate(np.where(real, idx, src.size)[::-1])[::-1]
+    inner = (~real) & (prev_real >= 0) & (next_real < src.size)
+    sel[inner] = sel[prev_real[inner]] & sel[next_real[inner]]
+    return np.flatnonzero(sel)
+
+
 def split_hdf5_by_sub_experiments(
     filename: Union[str, Path],
     sub_experiments: Optional[Dict[str, Union[List[int], List[List[int]]]]] = None,
@@ -2013,6 +2030,14 @@ def split_hdf5_by_sub_experiments(
     This function efficiently extracts specific frame ranges from trajectory data
     and saves them as separate HDF5 files. Useful for isolating specific motion
     types (e.g., chewing, opening/closing) from a larger recording.
+
+    Intervals are frame numbers of the data source. Exports of JTS 1.2.0 and
+    later carry them per row (``source_frame``), so rows are selected through
+    it, also in exports of connected intervals. Synthetic transition rows
+    between two selected rows are kept. Older files are split by row number
+    (see ``frame_offset``). The per-row datasets (``source_frame``, ``valid``,
+    ``t_master_us``) are copied, and the derivatives use the same time axis
+    as the export (:func:`derivative_time_axis`).
 
     Args:
         filename: Path to the source HDF5 file
@@ -2038,7 +2063,11 @@ def split_hdf5_by_sub_experiments(
                         If False, only copies specified groups.
         sample_rate: Sample rate in Hz. If None, reads from first group in file.
                     Used to recalculate derivatives for concatenated intervals.
-        frame_offset: Offset to subtract from sub_experiment frame numbers.
+        frame_offset: Offset to subtract from sub_experiment frame numbers of
+                     files without a ``source_frame`` dataset (written before
+                     JTS 1.2.0). Files with ``source_frame`` select rows by
+                     source frame number, so the intervals are used as given
+                     and the offset is not needed.
                      Useful when HDF5 file contains frames that were extracted from
                      a larger recording with a frame_interval. For example, if the
                      original recording was stored with frame_interval=[15300, 27000],
@@ -2137,6 +2166,11 @@ def split_hdf5_by_sub_experiments(
     if not sub_experiments:
         raise ValueError("No sub-experiments defined (empty dictionary)")
 
+    # Files with a per-row source_frame (JTS >= 1.2) are split by source frame
+    # number, so they use the intervals as given. frame_offset maps the
+    # intervals to row numbers for files without source_frame.
+    source_sub_experiments = sub_experiments
+
     # Apply frame_offset if provided
     if frame_offset is not None and frame_offset != 0:
         logger.info(f"Applying frame offset: {frame_offset}")
@@ -2192,15 +2226,15 @@ def split_hdf5_by_sub_experiments(
         output_file = output_dir / f"{base_name}_{sub_name}.h5"
 
         # Determine if we have single or multiple intervals
-        intervals: List[List[int]]
-        if isinstance(interval_data[0], list):
-            # Multiple intervals - need to concatenate
-            intervals = interval_data  # type: ignore
+        def _as_intervals(data) -> List[List[int]]:
+            return [list(iv) for iv in data] if isinstance(data[0], list) else [list(data)]
+
+        intervals = _as_intervals(interval_data)
+        source_intervals = _as_intervals(source_sub_experiments[sub_name])  # type: ignore
+        if len(intervals) > 1:
             logger.info(f"  Concatenating {len(intervals)} intervals")
         else:
-            # Single interval
-            intervals = [interval_data]  # type: ignore
-            logger.info(f"  Single interval: [{interval_data[0]}, {interval_data[1]}]")
+            logger.info(f"  Single interval: [{source_intervals[0][0]}, {source_intervals[0][1]}]")
 
         # Create output HDF5 file
         with h5py.File(output_file, "w") as f_out:
@@ -2212,49 +2246,57 @@ def split_hdf5_by_sub_experiments(
                     f_out.attrs["jts_version"] = f_in.attrs["jts_version"]
                 if "config" in f_in.attrs:
                     f_out.attrs["config"] = f_in.attrs["config"]
-            
+
             # Add metadata specific to split file
             import datetime
             f_out.attrs["creation_date"] = datetime.datetime.now().isoformat()
             f_out.attrs["split_from"] = str(filename.name)
             f_out.attrs["sub_experiment"] = sub_name
-            
+
             # Process each group
             for group_name in (
                 list(full_data.keys()) if copy_all_groups else group_names
             ):
                 group_data = full_data[group_name]
                 transforms = group_data["transformations"]
+                frame_data = group_data.get("frame_data", {})
+                source_frame = frame_data.get("source_frame")
 
-                # Extract and concatenate intervals
-                extracted_transforms = []
-                total_frames = 0
+                # Rows of each interval (inclusive ends): through source_frame
+                # when the file has it, else row numbers (after frame_offset).
+                extracted_rows = []
+                if source_frame is not None:
+                    for start, end in source_intervals:
+                        rows = _rows_of_source_interval(source_frame, int(start), int(end))
+                        if rows.size == 0:
+                            logger.warning(
+                                f"  Interval [{start}, {end}] matches no source frame of "
+                                f"{group_name}, skipping"
+                            )
+                            continue
+                        extracted_rows.append(rows)
+                else:
+                    for start, end in intervals:
+                        start, end = int(start), int(end)
+                        if start < 0 or end >= len(transforms):
+                            logger.warning(
+                                f"  Interval [{start}, {end}] out of bounds for {group_name} "
+                                f"(length: {len(transforms)}), skipping"
+                            )
+                            continue
+                        extracted_rows.append(np.arange(start, end + 1))
 
-                for interval in intervals:
-                    start, end = int(interval[0]), int(interval[1])
-
-                    # Validate interval
-                    if start < 0 or end >= len(transforms):
-                        logger.warning(
-                            f"  Interval [{start}, {end}] out of bounds for {group_name} "
-                            f"(length: {len(transforms)}), skipping"
-                        )
-                        continue
-
-                    # Extract interval (inclusive)
-                    interval_transforms = transforms[start : end + 1]
-                    extracted_transforms.append(interval_transforms)
-                    total_frames += len(interval_transforms)
-
-                if not extracted_transforms:
+                if not extracted_rows:
                     logger.warning(
                         f"  No valid frames for group {group_name}, skipping"
                     )
                     continue
 
                 # Concatenate all intervals
-                sub_transforms = np.concatenate(extracted_transforms, axis=0)
-                logger.info(f"  Group {group_name}: extracted {total_frames} frames")
+                rows = np.concatenate(extracted_rows)
+                sub_transforms = transforms[rows]
+                sub_frame_data = {key: np.asarray(arr)[rows] for key, arr in frame_data.items()}
+                logger.info(f"  Group {group_name}: extracted {len(rows)} frames")
 
                 # Create group in output file
                 grp = f_out.create_group(group_name)
@@ -2277,6 +2319,12 @@ def split_hdf5_by_sub_experiments(
                 rotations_quat = rotations_to_quaternions(rotations_mat, continuous=True)
                 grp.create_dataset("rotations", data=rotations_quat, compression="gzip")
 
+                # Per-row datasets (source_frame, valid, t_master_us, extras)
+                for key, arr in sub_frame_data.items():
+                    _annotate_frame_dataset(
+                        grp.create_dataset(key, data=arr, compression="gzip"), key
+                    )
+
                 # Save metadata
                 grp.attrs["sample_rate"] = effective_sample_rate
                 grp.attrs["unit"] = group_data.get("unit", "m")
@@ -2284,8 +2332,13 @@ def split_hdf5_by_sub_experiments(
                 grp.attrs["duration"] = len(sub_transforms) / effective_sample_rate
                 grp.attrs["sub_experiment"] = sub_name
                 grp.attrs["original_file"] = str(filename.name)
-                grp.attrs["intervals"] = str(intervals)
-                
+                if source_frame is not None:
+                    grp.attrs["intervals"] = str(source_intervals)
+                    grp.attrs["interval_basis"] = "source_frame"
+                else:
+                    grp.attrs["intervals"] = str(intervals)
+                    grp.attrs["interval_basis"] = "row"
+
                 # Copy config from source if available
                 if group_data.get("config") is not None:
                     grp.attrs["config"] = json.dumps(group_data["config"])
@@ -2295,15 +2348,18 @@ def split_hdf5_by_sub_experiments(
                 if len(intervals) > 1 or "derivatives" in group_data:
                     logger.info(f"  Recalculating derivatives for {group_name}")
 
-                    # Same definition and units as store_transformations: per second,
-                    # in the stored translation unit, quaternion-component rates for
-                    # the rotations.
-                    time_s = np.arange(len(sub_transforms), dtype=np.float64) / effective_sample_rate
+                    # Same definition, units and time axis as store_transformations:
+                    # per second, in the stored translation unit, quaternion-component
+                    # rates for the rotations.
+                    time_s, basis = derivative_time_axis(
+                        len(sub_transforms), effective_sample_rate,
+                        sub_frame_data.get("t_master_us"), sub_frame_data.get("source_frame"),
+                    )
                     trans_derivs, rot_derivs = compute_derivatives(
                         sub_transforms, rot_as_quaternion=True, derivative_order=2, time_s=time_s
                     )
                     unit_str = grp.attrs["unit"]
-                    grp.attrs["derivative_time_basis"] = "sample_rate"
+                    grp.attrs["derivative_time_basis"] = basis
                     for order in (1, 2):
                         suffix = "s" if order == 1 else f"s^{order}"
                         ds = grp.create_dataset(
