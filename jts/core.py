@@ -149,6 +149,9 @@ class MultiIntervalProcessor:
         """
         self.interpolation_method = interpolation_method
         self.transition_frames = transition_frames
+        # After process_intervals(): source frame index of every output row,
+        # -1 for synthetic transition frames (so exports can carry real time).
+        self.source_frames: Optional[np.ndarray] = None
 
         logger.info(f"Initialized MultiIntervalProcessor with {interpolation_method.value} interpolation")
 
@@ -182,11 +185,16 @@ class MultiIntervalProcessor:
         if not interval_data:
             raise ValueError("No valid data found in any interval")
 
+        def _frames(interval: FrameInterval, data: np.ndarray) -> np.ndarray:
+            return interval.start + np.arange(len(data), dtype=np.int64)
+
         if len(interval_data) == 1:
+            self.source_frames = _frames(*interval_data[0])
             return interval_data[0][1]
 
         if not connect:
             # Just concatenate
+            self.source_frames = np.concatenate([_frames(iv, d) for iv, d in interval_data])
             return np.vstack([data for _, data in interval_data])
 
         # Connect intervals with interpolation
@@ -203,30 +211,56 @@ class MultiIntervalProcessor:
             Connected transformation matrices
         """
         connected_transforms = []
+        source_frames = []
 
         for i in range(len(interval_data)):
             interval, transforms = interval_data[i]
 
-            if i == 0:
-                # First interval - add as is
-                connected_transforms.extend(transforms)
-            else:
-                # Need to interpolate between previous and current
+            if i > 0:
+                # Bridge the frames missing between the previous interval's last
+                # frame and this interval's first (inclusive ends) with synthetic
+                # poses; both real endpoint frames are kept unchanged. A lost lock
+                # at a phase edge leaves NaN there, so interpolate between the
+                # nearest finite poses on each side (Slerp cannot take NaN).
                 prev_interval, prev_transforms = interval_data[i - 1]
-
-                # Create transition
-                transition = self._create_transition(
-                    prev_transforms[-1],  # Last transform of previous interval
-                    transforms[0],  # First transform of current interval
-                    prev_interval.end,
-                    interval.start
-                )
-
-                # Add transition and current interval (excluding first frame to avoid duplication)
+                k_prev = self._last_finite(prev_transforms)
+                k_next = self._first_finite(transforms)
+                if k_prev is None or k_next is None:
+                    logger.warning(
+                        f"No finite pose on one side of the {prev_interval.name}->{interval.name} "
+                        f"boundary; intervals joined without a transition"
+                    )
+                    transition = []
+                else:
+                    transition = self._create_transition(
+                        prev_transforms[k_prev],
+                        transforms[k_next],
+                        prev_interval.start + len(prev_transforms) - 1,
+                        interval.start
+                    )
                 connected_transforms.extend(transition)
-                connected_transforms.extend(transforms[1:])
+                source_frames.extend([-1] * len(transition))
 
+            connected_transforms.extend(transforms)
+            source_frames.extend(interval.start + np.arange(len(transforms)))
+
+        self.source_frames = np.asarray(source_frames, dtype=np.int64)
         return np.array(connected_transforms)
+
+    @staticmethod
+    def _finite_rows(transforms: np.ndarray) -> np.ndarray:
+        T = np.asarray(transforms, dtype=np.float64)
+        return np.flatnonzero(np.isfinite(T).reshape(len(T), -1).all(axis=1))
+
+    @classmethod
+    def _last_finite(cls, transforms: np.ndarray) -> Optional[int]:
+        rows = cls._finite_rows(transforms)
+        return int(rows[-1]) if rows.size else None
+
+    @classmethod
+    def _first_finite(cls, transforms: np.ndarray) -> Optional[int]:
+        rows = cls._finite_rows(transforms)
+        return int(rows[0]) if rows.size else None
 
     def _create_transition(self,
                            T_start: np.ndarray,
@@ -264,8 +298,8 @@ class MultiIntervalProcessor:
         rot_start = T_start[:3, :3]
         rot_end = T_end[:3, :3]
 
-        # Interpolate positions
-        t = np.linspace(0, 1, num_frames)
+        # Interior points only: t=0 and t=1 are the real endpoint frames.
+        t = np.linspace(0, 1, num_frames + 2)[1:-1]
 
         if self.interpolation_method == InterpolationMethod.LINEAR:
             positions = self._linear_interpolate_positions(pos_start, pos_end, t)
