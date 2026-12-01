@@ -1388,8 +1388,10 @@ def find_trajectory_groups(
             trajectory groups (e.g. ``"jts"``). ``None`` searches the whole file.
 
     Returns:
-        Paths relative to the file root, without a leading ``/``, in file order.
-        Empty if ``parent`` does not exist or holds no trajectory group.
+        Paths relative to the file root, without a leading ``/``, in the
+        order of ``visititems`` (by name, as h5py lists the members of a
+        group, and not by creation). Empty if ``parent`` does not exist or
+        holds no trajectory group.
     """
     root = h5
     if parent:
