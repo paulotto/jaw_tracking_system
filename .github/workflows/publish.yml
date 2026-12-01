@@ -1,10 +1,14 @@
 name: Publish Python 🐍 distribution 📦 to PyPI # and TestPyPI
 
-on: push
+# Release tags only (v1.2.0, ...). Branch pushes build nothing here.
+on:
+  push:
+    tags:
+      - "v*"
 
 jobs:
   build:
-    name: Build distribution 📦
+    name: Build and test distribution 📦
     runs-on: ubuntu-latest
 
     steps:
@@ -14,7 +18,14 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.12"
+      - name: Check that the tag matches the package version
+        run: |
+          version="$(python3 -c 'import re, pathlib; print(re.search(r"^version = \"([^\"]+)\"", pathlib.Path("setup.py").read_text(), re.M).group(1))')"
+          if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match setup.py version ${version}" >&2
+            exit 1
+          fi
       - name: Install pypa/build
         run: >-
           python3 -m
@@ -23,6 +34,13 @@ jobs:
           --user
       - name: Build a binary wheel and a source tarball
         run: python3 -m build
+      - name: Run the tests against the built wheel
+        run: |
+          python3 -m pip install "$(ls dist/*.whl)[viz]" pytest
+          mkdir -p "${RUNNER_TEMP}/wheel-tests"
+          cp -r tests config "${RUNNER_TEMP}/wheel-tests/"
+          cd "${RUNNER_TEMP}/wheel-tests"
+          MPLBACKEND=Agg python3 -m pytest -q tests
       - name: Store the distribution packages
         uses: actions/upload-artifact@v4
         with:
@@ -32,7 +50,7 @@ jobs:
   publish-to-pypi:
     name: >-
       Publish Python 🐍 distribution 📦 to PyPI
-    if: startsWith(github.ref, 'refs/tags/')  # only publish to PyPI on tag pushes
+    if: startsWith(github.ref, 'refs/tags/v')  # only publish to PyPI on release tags
     needs:
       - build
     runs-on: ubuntu-latest
