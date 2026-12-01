@@ -159,3 +159,55 @@ def test_connected_intervals_carry_source_frames(tmp_path):
     t = handler.frame_times_us(src)
     assert np.isnan(t[8:12]).all()
     np.testing.assert_allclose(t[12:], trig_t[30:40], atol=5)
+
+
+def test_rows_off_by_part_of_a_period_do_not_bias_the_estimated_period(tmp_path):
+    """No trigger information: one early and one late row leave the period exact."""
+    t = np.arange(20) * 10_000
+    t[5] += 4_900
+    t[6] -= 4_900
+    path = tmp_path / "s.h5"
+    _write_optical(path, t)
+    data = acam.ArucoCameraData(str(path))
+    assert data.frames == 20
+    assert data.grid_period_us == pytest.approx(10_000, rel=1e-6)
+
+
+def test_period_estimate_when_most_steps_skip_a_frame(tmp_path):
+    """Dropped frames make two-period steps the median, the period stays one step."""
+    keep = np.r_[0, 1, 3, 5, 7, 8, 10, 12, 14, 15, 17, 19, 21, 22, 24, 26, 28, 29]
+    path = tmp_path / "s.h5"
+    _write_optical(path, keep * 10_000)
+    data = acam.ArucoCameraData(str(path))
+    assert data.grid_period_us == pytest.approx(10_000, rel=1e-6)
+    assert data.frames == 30
+    assert np.isfinite(data.rigid_bodies["MP"].positions[keep]).all()
+
+
+def test_rows_closer_than_half_a_period_are_logged(tmp_path, caplog):
+    t = np.arange(20) * 10_000
+    t[8] = t[7] + 2_000
+    path = tmp_path / "s.h5"
+    _write_optical(path, t)
+    with caplog.at_level(logging.WARNING):
+        acam.ArucoCameraData(str(path))
+    assert "closer than half the estimated frame period" in caplog.text
+
+
+@pytest.mark.parametrize("with_time", [True, False], ids=["t_master_us", "rows_only"])
+def test_optical_datasets_of_different_length_warn(tmp_path, caplog, with_time):
+    """A shorter pose dataset is named in a warning, every body keeps the common rows."""
+    path = tmp_path / "s.h5"
+    _write_optical(path, np.arange(6) * PERIOD_US)
+    with h5py.File(path, "a") as f:
+        ct = f["optical/pose_ct"][:3]
+        del f["optical/pose_ct"]
+        f["optical/pose_ct"] = ct
+        if not with_time:
+            del f["optical/t_master_us"]
+    with caplog.at_level(logging.WARNING):
+        data = acam.ArucoCameraData(str(path))
+    assert "pose_ct 3" in caplog.text
+    for body in ("HP", "MP", "CT"):
+        assert data.rigid_bodies[body].positions.shape[0] == 3
+    assert data.frames == 3

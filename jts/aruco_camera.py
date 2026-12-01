@@ -244,12 +244,24 @@ class ArucoCameraData:
         t_us = None
         if "t_master_us" in opt:
             t_us = np.asarray(opt["t_master_us"][()], dtype=np.float64)
-        n_rows = min([p.shape[0] for p in raw.values()] + ([t_us.shape[0]] if t_us is not None else []),
-                     default=0)
+        lengths = {ds: raw[body].shape[0] for ds, body in OPTICAL_POSE_TO_BODY.items()
+                   if body in raw}
+        if t_us is not None:
+            lengths["t_master_us"] = t_us.shape[0]
+        n_rows = min(lengths.values(), default=0)
+        if len(set(lengths.values())) > 1:
+            listed = ", ".join(f"{name} {n}" for name, n in lengths.items())
+            logger.warning(
+                f"/optical/ datasets differ in length ({listed}). Every body keeps the "
+                f"first {n_rows} rows, which all datasets have."
+            )
+        raw = {body: pose[:n_rows] for body, pose in raw.items()}
+        if t_us is not None:
+            t_us = t_us[:n_rows]
 
         grid = None
         if t_us is not None and n_rows >= 2:
-            grid = _trigger_grid(f, t_us[:n_rows])
+            grid = _trigger_grid(f, t_us)
 
         if grid is not None:
             row_frame, period_us = grid
@@ -257,7 +269,7 @@ class ArucoCameraData:
             n_grid = int(row_frame[keep][-1]) + 1
             t_grid = float(t_us[0]) + np.arange(n_grid, dtype=np.float64) * period_us
             # Measured stamp where a frame exists, nominal trigger time in holes.
-            t_grid[row_frame[keep]] = t_us[:n_rows][keep]
+            t_grid[row_frame[keep]] = t_us[keep]
             present = np.zeros(n_grid, dtype=bool)
             present[row_frame[keep]] = True
             self.grid_period_us = period_us
@@ -282,7 +294,7 @@ class ArucoCameraData:
                 row_frame, _ = grid
                 keep = row_frame >= 0
                 laid = np.full((int(row_frame[keep][-1]) + 1, 4, 4), np.nan)
-                laid[row_frame[keep]] = pose[:n_rows][keep]
+                laid[row_frame[keep]] = pose[keep]
                 pose = laid
             positions = pose[:, :3, 3].copy()
             rotations = pose[:, :3, :3].copy()
@@ -459,7 +471,16 @@ class ArucoCameraMotionCaptureData(MotionCaptureData):
 
 
 def _estimate_period_us(t_us: np.ndarray) -> Optional[float]:
-    """Frame period from row stamps with missing rows (median, then span/steps)."""
+    """
+    Frame period from row stamps with missing rows.
+
+    The typical step is the median row spacing. When frames are dropped so
+    often that steps of two or three periods dominate the median, the step is
+    taken from the cluster of rows spaced by a half or a third of it (if that
+    cluster holds at least a fifth of the steps). The period is then
+    ``span / round(span / step)``, so rows that came early or late by part of
+    a period do not bias it. Rows closer than half a period are logged.
+    """
     t = np.asarray(t_us, dtype=np.float64)
     t = t[np.isfinite(t)]
     if t.size < 2:
@@ -468,12 +489,22 @@ def _estimate_period_us(t_us: np.ndarray) -> Optional[float]:
     d = d[d > 0]
     if d.size == 0:
         return None
-    p0 = float(np.median(d))
-    k = np.round(d / p0)
-    ok = k >= 1
-    if not np.any(ok):
-        return p0
-    return float(d[ok].sum() / k[ok].sum())
+    step = float(np.median(d))
+    for m in (3, 2):
+        near = np.abs(d - step / m) <= 0.25 * step / m
+        if near.mean() >= 0.2:
+            step = float(np.median(d[near]))
+            break
+    span = float(t.max() - t.min())
+    n_steps = max(int(np.round(span / step)), 1)
+    period = span / n_steps
+    close = int(np.sum(d < 0.5 * period))
+    if close:
+        logger.warning(
+            f"{close} optical row pairs are closer than half the estimated frame period "
+            f"({period:.1f} us)"
+        )
+    return period
 
 
 def _session_period_us(f: h5py.File, t_rows: np.ndarray) -> Optional[float]:
