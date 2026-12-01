@@ -80,11 +80,20 @@ class JawMotionVisualizer:
                 # Load rotations (quaternions or matrices)
                 rotations_data = group['rotations'][:]  # type: ignore
                 if rotations_data.shape[1] == 4:  # Quaternions  # type: ignore
-                    # Convert to rotation matrices for visualization
-                    rotations = np.array([
-                        R.from_quat(q[[1, 2, 3, 0]]).as_matrix()  # Convert from scalar-first
-                        for q in rotations_data  # type: ignore
-                    ])
+                    # Stored scalar-first (w, x, y, z); SciPy wants scalar-last.
+                    # Gap frames are NaN; a zero-norm quaternion is not a rotation.
+                    quat_xyzw = np.asarray(rotations_data, dtype=np.float64)[:, [1, 2, 3, 0]]
+                    norm = np.linalg.norm(np.nan_to_num(quat_xyzw), axis=1)
+                    bad = ~np.isfinite(quat_xyzw).all(axis=1) | (norm < 1e-12)
+                    if bad.any():
+                        logger.warning(
+                            "%s: %d invalid quaternions replaced with identity",
+                            group_name,
+                            int(bad.sum()),
+                        )
+                        quat_xyzw = quat_xyzw.copy()
+                        quat_xyzw[bad] = (0.0, 0.0, 0.0, 1.0)
+                    rotations = R.from_quat(quat_xyzw).as_matrix()
                 else:  # Already rotation matrices
                     rotations = rotations_data
 
@@ -562,6 +571,79 @@ class JawMotionVisualizer:
 
         return fig
 
+    def _export_matplotlib(self, fig: go.Figure, output_path: Path, format: str) -> None:
+        """Static export without Chrome. Kaleido has no linux-arm64 browser."""
+        import matplotlib.pyplot as plt
+
+        traces = [t for t in fig.data if getattr(t, "x", None) is not None]
+        is_3d = any(getattr(t, "type", "") == "scatter3d" for t in traces)
+        if is_3d:
+            mpl_fig = plt.figure(figsize=(8.5, 7.5))
+            ax = mpl_fig.add_subplot(111, projection="3d")
+            for trace in traces:
+                if getattr(trace, "type", "") != "scatter3d" or trace.x is None:
+                    continue
+                xs = np.asarray(trace.x, dtype=np.float64)
+                if xs.size < 2:
+                    continue
+                ax.plot(
+                    xs,
+                    np.asarray(trace.y, dtype=np.float64),
+                    np.asarray(trace.z, dtype=np.float64),
+                    lw=1.2,
+                    label=trace.name if trace.showlegend else None,
+                )
+            def _axis_title(axis, fallback: str) -> str:
+                title = getattr(axis, "title", None)
+                text = getattr(title, "text", title)
+                return str(text) if text else fallback
+
+            scene = fig.layout.scene
+            ax.set_xlabel(_axis_title(scene.xaxis, "X"))
+            ax.set_ylabel(_axis_title(scene.yaxis, "Y"))
+            ax.set_zlabel(_axis_title(scene.zaxis, "Z"))
+            ax.set_title(getattr(fig.layout.title, "text", "") or "")
+            finite = []
+            for trace in traces:
+                if getattr(trace, "type", "") == "scatter3d" and trace.x is not None and len(trace.x) > 1:
+                    finite.append(np.column_stack([
+                        np.asarray(trace.x, dtype=np.float64),
+                        np.asarray(trace.y, dtype=np.float64),
+                        np.asarray(trace.z, dtype=np.float64),
+                    ]))
+            if finite:
+                pts = np.vstack(finite)
+                pts = pts[np.isfinite(pts).all(axis=1)]
+                if pts.size:
+                    span = float(np.ptp(pts, axis=0).max()) or 1.0
+                    mid = pts.mean(axis=0)
+                    half = 0.55 * span
+                    ax.set_xlim(mid[0] - half, mid[0] + half)
+                    ax.set_ylim(mid[1] - half, mid[1] + half)
+                    ax.set_zlim(mid[2] - half, mid[2] + half)
+            if any(getattr(t, "showlegend", False) for t in traces):
+                ax.legend(loc="upper right", fontsize=8)
+        else:
+            groups: dict[str, list] = {}
+            for trace in traces:
+                if getattr(trace, "type", "") == "scatter3d":
+                    continue
+                key = getattr(trace, "yaxis", None) or "y"
+                groups.setdefault(key, []).append(trace)
+            keys = sorted(groups, key=lambda name: 1 if name in ("y", None) else int(str(name)[1:] or 1))
+            n = max(len(keys), 1)
+            mpl_fig, axes = plt.subplots(n, 1, sharex=True, figsize=(11, max(2.2 * n, 4)), constrained_layout=True)
+            axes = np.atleast_1d(axes)
+            for ax, key in zip(axes, keys):
+                for trace in groups[key]:
+                    ax.plot(np.asarray(trace.x), np.asarray(trace.y), lw=1.0, label=trace.name or None)
+                ax.grid(True, alpha=0.3)
+            axes[-1].set_xlabel("Time [s]")
+            mpl_fig.suptitle(getattr(fig.layout.title, "text", "") or "")
+        mpl_fig.savefig(output_path, dpi=140, format=format)
+        plt.close(mpl_fig)
+        logger.info(f"Saved matplotlib fallback to: {output_path}")
+
     def export_for_latex(self,
                          fig: go.Figure,
                          output_path: Union[str, Path],
@@ -589,18 +671,21 @@ class JawMotionVisualizer:
             logger.error("kaleido package is required for static export. Install with: pip install kaleido")
             raise
 
-        # Export based on format
-        if format == 'pdf':
-            fig.write_image(output_path, format='pdf', width=width, height=height, scale=scale)
-        elif format == 'svg':
-            fig.write_image(output_path, format='svg', width=width, height=height, scale=scale)
-        elif format == 'png':
-            fig.write_image(output_path, format='png', width=width, height=height, scale=scale)
-        elif format == 'eps':
-            # EPS requires special handling
-            fig.write_image(output_path, format='eps', width=width, height=height, scale=scale)
-        else:
+        # Export based on format. Kaleido needs Chrome, which has no linux-arm64 build.
+        if format not in ('pdf', 'svg', 'png', 'eps'):
             raise ValueError(f"Unsupported format: {format}")
+        try:
+            fig.write_image(output_path, format=format, width=width, height=height, scale=scale)
+        except Exception as exc:
+            if "Chrome" not in str(exc) and "chrome" not in str(exc):
+                raise
+            if format == 'svg':
+                raise
+            logger.warning(
+                "Chrome is not available for Kaleido (%s); writing the figure with matplotlib",
+                exc,
+            )
+            self._export_matplotlib(fig, output_path, format)
 
         logger.info(f"Exported figure to: {output_path}")
 
