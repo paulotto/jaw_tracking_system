@@ -4,7 +4,7 @@ JawTrackingSystem (JTS): A customizable, low-cost, optical jaw tracking system.
 A modular and extensible Python package for analyzing jaw motion using motion capture data.
 """
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
 __license__ = "CC BY-NC-SA 4.0"

@@ -35,10 +35,10 @@ __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
 __credits__ = ["Paul-Otto Müller"]
 __license__ = "CC BY-NC-SA 4.0"
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"
 __status__ = "Development"
-__date__ = '04.02.2026'
+__date__ = '01.12.2026'
 __url__ = "https://github.com/paulotto/jaw-tracking-system"
 
 import time
