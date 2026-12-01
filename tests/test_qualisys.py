@@ -12,7 +12,7 @@ The test suite covers:
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
 __credits__ = ["Paul-Otto Müller"]
-__license__ = "GNU GPLv3"
+__license__ = "CC BY-NC-SA 4.0"
 __version__ = "1.1.1"
 __maintainer__ = "Paul-Otto Müller"
 __status__ = "Development"
