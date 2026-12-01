@@ -178,6 +178,24 @@ def test_derivative_time_axis_bases():
     assert basis == "sample_rate"
 
 
+def test_derivative_time_axis_logs_a_skipped_basis(caplog):
+    """A given t_master_us or source_frame that cannot be used is not dropped silently."""
+    with caplog.at_level("WARNING"):
+        _t, basis = hlp.derivative_time_axis(3, 10.0, t_master_us=np.array([0.0, 2e5, 1e5]),
+                                             source_frame=np.array([0, 1, 2]))
+    assert basis == "source_frame"
+    assert any("t_master_us is not usable" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        _t, basis = hlp.derivative_time_axis(3, 10.0, source_frame=np.array([7, 3, 4]))
+    assert basis == "sample_rate"
+    assert any("source_frame is not usable" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        hlp.derivative_time_axis(3, 10.0, source_frame=np.array([0, 1, 2]))
+    assert not caplog.records
+
+
 def test_derivative_time_axis_warns_without_sample_rate(caplog):
     for rate in (0, None):
         caplog.clear()

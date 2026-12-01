@@ -1163,6 +1163,10 @@ def derivative_time_axis(
         filled = _filled(t, ~np.isfinite(t), 1e6 / hz)
         if filled is not None:
             return (filled - filled[0]) * 1e-6, "t_master_us"
+        logger.warning(
+            "t_master_us is not usable as the time axis of the derivatives (wrong length, "
+            "fewer than two times or times that do not increase), trying the next basis"
+        )
 
     if not valid_rate:
         logger.warning(
@@ -1174,6 +1178,10 @@ def derivative_time_axis(
         filled = _filled(frames, ~(np.isfinite(frames) & (frames >= 0)), 1.0)
         if filled is not None:
             return (filled - filled[0]) / hz, "source_frame"
+        logger.warning(
+            "source_frame is not usable as the time axis of the derivatives (wrong length, "
+            "fewer than two frames or frames that do not increase), using row / sample_rate"
+        )
 
     return np.arange(n, dtype=np.float64) / hz, "sample_rate"
 
