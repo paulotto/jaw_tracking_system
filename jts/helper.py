@@ -769,6 +769,12 @@ def _set_axes_equal(ax):
 # Datasets of an exported trajectory group that are not per-row extras.
 _TRAJECTORY_DATASETS = ("translations", "rotations", "transformations")
 
+# Attribute note of the rotational derivatives of quaternion exports.
+ROTATIONAL_DERIVATIVE_NOTE = (
+    "time derivative of the stored unit quaternion components w, x, y, z "
+    "(angular velocity omega = 2 conj(q) * dq/dt)"
+)
+
 
 def rotations_to_quaternions(rotations: np.ndarray, continuous: bool = False) -> np.ndarray:
     """
@@ -832,8 +838,9 @@ def save_transformation_to_csv(
 
     Format: a ``#`` header naming the columns and the translation unit, then
     ``[tx, ty, tz, qw, qx, qy, qz]`` per row. Translations are multiplied by
-    ``scale_factor`` -- pass the same ``output.scale_factor``/``unit`` as the
-    HDF5 export so both files agree. Rows without a pose are written as NaN.
+    ``scale_factor``. Pass the same ``output.scale_factor`` and ``unit`` as the
+    HDF5 export so both files agree. The quaternions keep one sign along the
+    file. Rows without a pose are written as NaN.
 
     Args:
         transform_matrices: Array of shape (N, 4, 4)
@@ -1099,11 +1106,11 @@ def _annotate_frame_dataset(ds: h5py.Dataset, key: str) -> None:
     if key == "t_master_us":
         ds.attrs["unit"] = "us"
         ds.attrs["note"] = (
-            "acquisition time of the source frame on the data source clock; "
-            "NaN = synthetic transition frame"
+            "acquisition time of the source frame on the data source clock, "
+            "NaN for a synthetic transition frame"
         )
     elif key == "source_frame":
-        ds.attrs["note"] = "frame index in the data source; -1 = synthetic transition frame"
+        ds.attrs["note"] = "frame index in the data source, -1 for a synthetic transition frame"
 
 
 def derivative_time_axis(
@@ -1185,10 +1192,8 @@ def _store_derivatives(
             f"rotational_derivative_order_{order}", data=rot_derivs[order - 1]
         )
         ds.attrs["unit"] = f"1/{suffix}"
-        ds.attrs["note"] = (
-            "time derivative of the stored rotation components "
-            + ("(unit quaternion w,x,y,z; angular velocity = 2 conj(q) * dq/dt)"
-               if rot_as_quaternion else "(rotation-matrix elements)")
+        ds.attrs["note"] = ROTATIONAL_DERIVATIVE_NOTE if rot_as_quaternion else (
+            "time derivative of the stored rotation matrix elements"
         )
 
 
@@ -2395,10 +2400,7 @@ def split_hdf5_by_sub_experiments(
                             compression="gzip",
                         )
                         ds.attrs["unit"] = f"1/{suffix}"
-                        ds.attrs["note"] = (
-                            "time derivative of the stored rotation components "
-                            "(unit quaternion w,x,y,z; angular velocity = 2 conj(q) * dq/dt)"
-                        )
+                        ds.attrs["note"] = ROTATIONAL_DERIVATIVE_NOTE
 
         output_files[sub_name] = output_file
         logger.info(f"✓ Created: {output_file.name}")

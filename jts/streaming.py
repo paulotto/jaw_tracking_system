@@ -39,7 +39,7 @@ __version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"
 __status__ = "Development"
 __date__ = '01.12.2026'
-__url__ = "https://github.com/paulotto/jaw-tracking-system"
+__url__ = "https://github.com/paulotto/jaw_tracking_system"
 
 import time
 import threading

@@ -12,10 +12,10 @@ tracking of JTS-MM (https://github.com/paulotto/jts-mm) and reads either
 2. a multimodal JTS-MM ``session.h5`` (``/optical/{pose_cra,pose_mta,pose_ct}``, see
    https://github.com/paulotto/jts-mm/blob/main/docs/software/s02_data_pipeline.md).
 
-Both layouts are summarised in the JTS documentation (``docs/ARUCO_CAMERA.md``).
+Both layouts are summarized in the JTS documentation (``docs/ARUCO_CAMERA.md``).
 The data is exposed through the same :class:`~jts.core.MotionCaptureData`
-interface as the Qualisys handler. Only ``h5py`` and ``numpy`` are needed,
-both of which are JTS dependencies.
+interface as the Qualisys handler. It needs no packages beyond the JTS
+dependencies.
 
 Body name mapping (multimodal → JTS):
 

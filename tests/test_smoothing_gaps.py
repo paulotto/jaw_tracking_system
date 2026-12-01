@@ -35,7 +35,7 @@ def test_filter_keeps_holes_and_smooths_segments():
     np.testing.assert_allclose(out[:, 3, 3][~hole], 1.0)
 
 
-def test_filter_without_holes_unchanged_behaviour():
+def test_filter_without_holes_unchanged_behavior():
     T = np.tile(np.eye(4), (15, 1, 1))
     T[:, 1, 3] = np.arange(15.0) ** 2
     out = TransformationFilter(window_length=5, poly_order=2)(T)
