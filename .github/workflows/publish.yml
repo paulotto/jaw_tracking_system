@@ -7,6 +7,10 @@ on:
     tags:
       - "v*"
 
+# Read-only token for every job. The publish job adds id-token: write.
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build and test distribution 📦
@@ -32,9 +36,12 @@ jobs:
           python3 -m
           pip install
           build
+          twine
           --user
       - name: Build a binary wheel and a source tarball
         run: python3 -m build
+      - name: Check the package metadata
+        run: python3 -m twine check --strict dist/*
       - name: Run the tests against the built wheel
         run: |
           python3 -m pip install "$(ls dist/*.whl)[viz]" pytest
