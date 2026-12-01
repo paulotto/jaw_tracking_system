@@ -21,9 +21,11 @@ Files updated:
     - jts/*.py (9 modules): __version__, __copyright__, __date__
     - jts/__init__.py: __version__, __copyright__
     - examples/*.py (2 files): __version__, __copyright__, __date__
-    - tests/*.py (10 files): __version__, __copyright__, __date__
+    - tests/*.py (14 files): __version__, __copyright__, __date__
     - setup.py: version variable
     - CITATION.cff: version, date-released
+    - README.md: the tag in the GitHub links (``.../blob/vX.Y.Z/...``), which
+      PyPI shows as the long description
 """
 
 __author__ = "Paul-Otto Müller"
@@ -68,11 +70,16 @@ PYTHON_FILES = [
     "tests/test_hdf5_nan_rows.py",
     "tests/test_interval_transitions.py",
     "tests/test_smoothing_gaps.py",
+    "tests/test_cli_template.py",
+    "tests/test_quaternion_sign.py",
+    "tests/test_session_readers.py",
+    "tests/synthetic_qtm.py",
 ]
 
 INIT_FILE = "jts/__init__.py"
 SETUP_FILE = "setup.py"
 CITATION_FILE = "CITATION.cff"
+README_FILE = "README.md"
 THIS_SCRIPT = "scripts/bump_version.py"
 
 
@@ -267,6 +274,27 @@ def update_citation_cff(
     return changes
 
 
+def update_readme_links(
+    filepath: Path,
+    new_version: str,
+    dry_run: bool = False
+) -> list[str]:
+    """Point the GitHub links of README.md (blob, tree, raw) at tag vX.Y.Z."""
+    if not filepath.exists():
+        return [f"  ⚠ File not found: {filepath}"]
+
+    content = filepath.read_text(encoding="utf-8")
+    new_content, count = re.subn(
+        r'(github\.com/paulotto/jaw_tracking_system/(?:blob/|tree/)'
+        r'|raw\.githubusercontent\.com/paulotto/jaw_tracking_system/)v\d+\.\d+\.\d+/',
+        rf'\g<1>v{new_version}/',
+        content
+    )
+    if new_content != content and not dry_run:
+        filepath.write_text(new_content, encoding="utf-8")
+    return [f"  {count} links -> v{new_version}"] if count else []
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Bump version across all JTS project files.",
@@ -370,6 +398,13 @@ def main():
         print(f"  {change}")
     total_files += 1
     
+    # Update README.md links
+    print(f"\n🔗 README links ({README_FILE}):")
+    changes = update_readme_links(PROJECT_ROOT / README_FILE, args.version, args.dry_run)
+    for change in changes:
+        print(f"  {change}")
+    total_files += 1
+
     print("\n" + "=" * 60)
     if args.dry_run:
         print(f"✅ Dry run complete. {total_files} files would be modified.")
