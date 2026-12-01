@@ -147,3 +147,16 @@ def test_plotly_animation_of_a_session_group(session, tmp_path):
     visualize_hdf5_file(session, output_dir=out, show_interactive=False, export_formats=[],
                         create_animation=True)
     assert (out / f"session_jts_{RAW}_animation.html").is_file()
+
+
+def test_split_of_a_parent_group(session, tmp_path):
+    """group_names accepts a parent group like the other readers."""
+    out = hlp.split_hdf5_by_sub_experiments(session, sub_experiments={"a": [2, 12]},
+                                            output_dir=tmp_path / "split", group_names=["jts"],
+                                            copy_all_groups=False)
+    with h5py.File(out["a"], "r") as f:
+        assert sorted(f["jts"]) == [RAW, SMOOTH]
+    with pytest.raises(ValueError, match="not a trajectory group"):
+        hlp.split_hdf5_by_sub_experiments(session, sub_experiments={"a": [2, 12]},
+                                          output_dir=tmp_path / "split", group_names=["emg"],
+                                          copy_all_groups=False)

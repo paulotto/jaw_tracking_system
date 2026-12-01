@@ -135,9 +135,11 @@ following outputs and behaviors change.
   and not angular velocities in rad/s. The documentation and plot labels now say so.
 - **`split_hdf5_by_sub_experiments()`** selects the rows of exports with `source_frame` through
   it, so the intervals are source frame numbers also for connected intervals, and `frame_offset`
-  applies only to older files. It copies the per-row datasets and computes the derivatives like
-  the main export (quaternion rates per second on the same time axis, with unit attributes).
-  Version 1.1.1 wrote rates of rotation vectors there.
+  applies only to older files. It copies the per-row datasets, keeps the rotation format and the
+  derivative order of each group, and computes the derivatives like the main export (quaternion
+  rates per second on the same time axis, with unit attributes). It uses the sample rate of each
+  group and accepts a parent group such as `"jts"` in `group_names`. Version 1.1.1 always wrote
+  quaternions and second-order derivatives, the rotational ones as rates of rotation vectors.
 - **HDF5 readers** (`inspect_hdf5()`, `load_hdf5_transformations()`,
   `visualize_hdf5_trajectory()`, `compare_hdf5_trajectories()`, the split, the Plotly viewer and
   the precision analysis) read only trajectory groups and accept a parent group such as `"jts"`.
@@ -198,6 +200,13 @@ following outputs and behaviors change.
   dR_11/dt to dR_33/dt for rotation matrices.
 - `TransformationFilter` raised for a trajectory without gaps that was shorter than the window.
   It now smooths it like a short run between gaps.
+- `split_hdf5_by_sub_experiments()` failed for an export with `sample_rate` 0 (a camera source
+  without frame rate) and for a group without a `sample_rate` attribute. The group attribute
+  `duration` of a split file is then the time span of `t_master_us`, or NaN without it.
+- Derivatives exported without a valid sample rate and without `t_master_us` are per frame, and
+  their unit attribute now says so (for example `m/frame` instead of `m/s`).
+- `split_hdf5_by_sub_experiments()` logged that it applied `frame_offset` also to files with
+  `source_frame`, which ignore it. It now logs whether the offset is used.
 - `split_hdf5_by_sub_experiments()` wrote a file without trajectories for a sub-experiment that
   matched no frame and logged it as created. It now writes no file and warns.
 - `check_frame_dataset_name()` rejects names with `/` (nested groups that the readers and the

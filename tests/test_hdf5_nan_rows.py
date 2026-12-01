@@ -258,3 +258,84 @@ def test_plot_trajectories_without_font_sizes():
     for plot_3d in (True, False):
         fig, _ = hlp.plot_trajectories([T], plot_3d=plot_3d, plot_rot=True)
         plt.close(fig)
+
+
+def _export_with_rate(path, rate, frame_data, derivative_order=1, **kw):
+    T = np.tile(np.eye(4), (30, 1, 1))
+    T[:, 0, 3] = np.arange(30, dtype=float)
+    hlp.store_transformations([T], [rate], path, group_names=["g"],
+                              derivative_order=derivative_order,
+                              frame_datasets=[frame_data], **kw)
+
+
+def test_split_of_an_export_with_sample_rate_zero(tmp_path):
+    """A camera export with sample_rate 0 (no frame rate in the source) splits on t_master_us."""
+    path = tmp_path / "jaw_motion.h5"
+    _export_with_rate(path, 0.0, {"source_frame": np.arange(30),
+                                  "t_master_us": np.arange(30) * 5000.0})
+    out = hlp.split_hdf5_by_sub_experiments(path, sub_experiments={"a": [5, 20]},
+                                            output_dir=tmp_path / "s")
+    with h5py.File(out["a"], "r") as f:
+        g = f["g"]
+        assert g.attrs["duration"] == 15 * 0.005
+        assert g.attrs["derivative_time_basis"] == "t_master_us"
+        assert g["translational_derivative_order_1"].attrs["unit"] == "mm/s"
+        np.testing.assert_allclose(g["translational_derivative_order_1"][:, 0], 200.0)
+
+
+def test_split_and_export_without_any_time_are_per_frame(tmp_path):
+    """No valid sample rate and no t_master_us: derivatives per frame, duration NaN."""
+    path = tmp_path / "jaw_motion.h5"
+    _export_with_rate(path, 0.0, {"source_frame": np.arange(30)}, scale_factor=0.001, unit="m")
+    with h5py.File(path, "r") as f:
+        assert f["g/translational_derivative_order_1"].attrs["unit"] == "m/frame"
+        assert f["g/rotational_derivative_order_1"].attrs["unit"] == "1/frame"
+    out = hlp.split_hdf5_by_sub_experiments(path, sub_experiments={"a": [5, 20]},
+                                            output_dir=tmp_path / "s")
+    with h5py.File(out["a"], "r") as f:
+        g = f["g"]
+        assert np.isnan(g.attrs["duration"])
+        assert g["translational_derivative_order_1"].attrs["unit"] == "m/frame"
+        np.testing.assert_allclose(g["translational_derivative_order_1"][:, 0], 0.001)
+
+
+def test_split_of_a_group_without_sample_rate_attribute(tmp_path):
+    path = tmp_path / "jaw_motion.h5"
+    _export_with_rate(path, 100.0, {"source_frame": np.arange(30)})
+    with h5py.File(path, "a") as f:
+        del f["g"].attrs["sample_rate"]
+    out = hlp.split_hdf5_by_sub_experiments(path, sub_experiments={"a": [5, 20]},
+                                            output_dir=tmp_path / "s")
+    with h5py.File(out["a"], "r") as f:
+        assert "sample_rate" not in f["g"].attrs
+        assert f["g/translational_derivative_order_1"].attrs["unit"] == "mm/frame"
+
+
+def test_split_keeps_derivative_order_and_rotation_format(tmp_path):
+    """The split writes the derivative orders and the rotation format of the source group."""
+    for order, quaternions in ((0, True), (1, False), (3, True)):
+        path = tmp_path / f"jaw_motion_{order}.h5"
+        _export_with_rate(path, 100.0, {"source_frame": np.arange(30)},
+                          derivative_order=order, store_as_quaternion=quaternions)
+        out = hlp.split_hdf5_by_sub_experiments(
+            path, sub_experiments={"a": [[2, 8], [12, 20]]}, output_dir=tmp_path / "s")
+        with h5py.File(out["a"], "r") as f:
+            g = f["g"]
+            orders = sorted(int(k.rsplit("_", 1)[-1]) for k in g if "_derivative_order_" in k)
+            assert orders == sorted(2 * list(range(1, order + 1)))
+            assert g["rotations"].shape[1:] == ((4,) if quaternions else (3, 3))
+            assert ("derivative_time_basis" in g.attrs) == (order > 0)
+            if order == 1:
+                assert g["rotational_derivative_order_1"].shape[1:] == (3, 3)
+
+
+def test_split_logs_that_frame_offset_is_not_used_with_source_frames(tmp_path, caplog):
+    path = tmp_path / "jaw_motion.h5"
+    _connected_export(path)
+    with caplog.at_level("INFO"):
+        out = hlp.split_hdf5_by_sub_experiments(path, sub_experiments={"a": [105, 205]},
+                                                frame_offset=100, output_dir=tmp_path / "s")
+    assert "frame_offset 100 is not used" in caplog.text
+    assert "Applying frame offset" not in caplog.text
+    with h5py.File(out["a"], "r") as f:
+        assert f["g/source_frame"][0] == 105

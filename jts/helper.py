@@ -1108,7 +1108,8 @@ def _store_single_transformation(
         )
         group.attrs["derivative_time_basis"] = basis
         _store_derivatives(group, T_t, store_as_quaternion, derivative_order,
-                           time_s=time_s, scale_factor=scale_factor, unit=unit or "mm")
+                           time_s=time_s, scale_factor=scale_factor, unit=unit or "mm",
+                           time_unit=_derivative_time_unit(sample_rate, basis))
 
 
 def check_frame_dataset_name(key: str) -> None:
@@ -1148,6 +1149,25 @@ def _annotate_frame_dataset(ds: h5py.Dataset, key: str) -> None:
         )
 
 
+def _is_valid_rate(sample_rate: Any) -> bool:
+    """True for a finite, positive sample rate."""
+    try:
+        rate = float(sample_rate)
+    except (TypeError, ValueError):
+        return False
+    return bool(np.isfinite(rate) and rate > 0)
+
+
+def _derivative_time_unit(sample_rate: Any, basis: str) -> str:
+    """
+    Time unit of derivatives taken on the time axis of :func:`derivative_time_axis`.
+
+    ``"s"``, unless the axis counts frames because there is neither a usable
+    ``t_master_us`` nor a valid sample rate (``"frame"``).
+    """
+    return "s" if basis == "t_master_us" or _is_valid_rate(sample_rate) else "frame"
+
+
 def derivative_time_axis(
     n: int, sample_rate: Optional[float], t_master_us: Optional[np.ndarray] = None,
     source_frame: Optional[np.ndarray] = None,
@@ -1171,8 +1191,8 @@ def derivative_time_axis(
     Returns:
         ``(time_s, basis)`` with ``time_s[0] == 0``.
     """
-    valid_rate = sample_rate is not None and np.isfinite(sample_rate) and sample_rate > 0
-    hz = float(sample_rate) if valid_rate else 1.0
+    valid_rate = _is_valid_rate(sample_rate)
+    hz = float(sample_rate) if valid_rate else 1.0  # type: ignore
 
     def _filled(values: np.ndarray, missing: np.ndarray, step: float) -> Optional[np.ndarray]:
         values = np.asarray(values, dtype=np.float64).reshape(-1)
@@ -1199,7 +1219,7 @@ def derivative_time_axis(
 
     if not valid_rate:
         logger.warning(
-            f"No valid sample rate ({sample_rate!r}), derivatives use 1 s per frame"
+            f"No valid sample rate ({sample_rate!r}), the derivatives are per frame"
         )
 
     if source_frame is not None:
@@ -1218,21 +1238,30 @@ def derivative_time_axis(
 def _store_derivatives(
     group: h5py.Group, T_t: np.ndarray, rot_as_quaternion: bool, derivative_order: int,
     time_s: Optional[np.ndarray] = None, scale_factor: float = 1.0, unit: str = "mm",
+    time_unit: Optional[str] = None, **dataset_kwargs: Any,
 ) -> None:
-    """Compute and store transformation derivatives (per second, stored unit)."""
+    """
+    Compute and store transformation derivatives in the stored unit.
+
+    ``time_unit`` names the unit of ``time_s`` (``"s"``, or ``"frame"`` for a
+    time axis that counts frames). Without ``time_s`` the derivatives are per
+    sample. ``dataset_kwargs`` go to ``create_dataset`` (e.g. compression).
+    """
     trans_derivs, rot_derivs = compute_derivatives(
         T_t, rot_as_quaternion, derivative_order, time_s=time_s, scale_factor=scale_factor
     )
 
-    per = "s" if time_s is not None else "sample"
+    per = (time_unit or "s") if time_s is not None else "sample"
     for order in range(1, derivative_order + 1):
         suffix = per if order == 1 else f"{per}^{order}"
         ds = group.create_dataset(
-            f"translational_derivative_order_{order}", data=trans_derivs[order - 1]
+            f"translational_derivative_order_{order}", data=trans_derivs[order - 1],
+            **dataset_kwargs,
         )
         ds.attrs["unit"] = f"{unit}/{suffix}"
         ds = group.create_dataset(
-            f"rotational_derivative_order_{order}", data=rot_derivs[order - 1]
+            f"rotational_derivative_order_{order}", data=rot_derivs[order - 1],
+            **dataset_kwargs,
         )
         ds.attrs["unit"] = f"1/{suffix}"
         ds.attrs["note"] = ROTATIONAL_DERIVATIVE_NOTE if rot_as_quaternion else (
@@ -2202,8 +2231,10 @@ def split_hdf5_by_sub_experiments(
     it, also in exports of connected intervals. Synthetic transition rows
     between two selected rows are kept. Older files are split by row number
     (see ``frame_offset``). The per-row datasets (``source_frame``, ``valid``,
-    ``t_master_us``) are copied, and the derivatives use the same time axis
-    as the export (:func:`derivative_time_axis`).
+    ``t_master_us``) are copied. Each group keeps its rotation format
+    (quaternions or matrices) and its derivative order, and the derivatives
+    are computed again on the time axis of the export
+    (:func:`derivative_time_axis`).
 
     Args:
         filename: Path to the source HDF5 file
@@ -2224,11 +2255,14 @@ def split_hdf5_by_sub_experiments(
                     Can also automatically detect frame_offset from
                     'analysis.experiment.frame_interval[0]'.
         output_dir: Directory to save split files. If None, uses same directory as source.
-        group_names: List of group names to split. If None, splits all groups.
+        group_names: List of trajectory groups to split, as paths in the file
+                    or parent groups such as "jts" of a session.h5. If None,
+                    splits all groups.
         copy_all_groups: If True, copies all groups even if not in group_names.
                         If False, only copies specified groups.
-        sample_rate: Sample rate in Hz. If None, reads from first group in file.
-                    Used to recalculate derivatives for concatenated intervals.
+        sample_rate: Sample rate in Hz. If None, the sample_rate attribute of
+                    each group is used. It sets the time axis of the
+                    derivatives of files without t_master_us.
         frame_offset: Offset to subtract from sub_experiment frame numbers of
                      files without a ``source_frame`` dataset (written before
                      JTS 1.2.0). Files with ``source_frame`` select rows by
@@ -2339,9 +2373,7 @@ def split_hdf5_by_sub_experiments(
     # intervals to row numbers for files without source_frame.
     source_sub_experiments = sub_experiments
 
-    # Apply frame_offset if provided
     if frame_offset is not None and frame_offset != 0:
-        logger.info(f"Applying frame offset: {frame_offset}")
         adjusted_sub_experiments: Dict[str, Union[List[int], List[List[int]]]] = {}
         for name, intervals in sub_experiments.items():  # type: ignore
             if isinstance(intervals[0], list):
@@ -2357,7 +2389,6 @@ def split_hdf5_by_sub_experiments(
                     int(intervals[1]) - frame_offset,  # type: ignore
                 ]
         sub_experiments = adjusted_sub_experiments
-        logger.info(f"Adjusted sub-experiment intervals by offset -{frame_offset}")
 
     # Determine output directory
     if output_dir is None:
@@ -2369,19 +2400,45 @@ def split_hdf5_by_sub_experiments(
     # Load full data once
     logger.info(f"Loading HDF5 file: {filename}")
     full_data = load_hdf5_transformations(filename, as_matrices=True)
+    if not full_data:
+        raise ValueError(f"{filename} holds no JTS trajectory group")
 
-    # Determine which groups to process
+    # Rotation format of each group (quaternions or matrices), kept in the split
+    with h5py.File(filename, "r") as f_in:
+        quaternion_groups = {g: f_in[g]["rotations"].ndim == 2 for g in full_data}
+
+    if frame_offset is not None and frame_offset != 0:
+        if any("source_frame" not in d.get("frame_data", {}) for d in full_data.values()):
+            logger.info(
+                f"Intervals of groups without source_frame are shifted by -{frame_offset} "
+                f"(frame_offset)"
+            )
+        else:
+            logger.info(
+                f"frame_offset {frame_offset} is not used, every group selects its rows "
+                f"through source_frame"
+            )
+
+    # Groups to split, also below a parent group such as "jts" of a session.h5
     if group_names is None:
         group_names = list(full_data.keys())
-
-    # Get sample rate if not provided
-    effective_sample_rate: float
-    if sample_rate is None:
-        first_group = list(full_data.values())[0]
-        effective_sample_rate = float(first_group.get("sample_rate", 200.0))
-        logger.info(f"Using sample rate: {effective_sample_rate} Hz")
     else:
-        effective_sample_rate = float(sample_rate)
+        resolved: List[str] = []
+        for name in group_names:
+            key = name.strip("/")
+            found = [key] if key in full_data else [
+                g for g in full_data if g.startswith(key + "/")
+            ]
+            if not found:
+                message = (
+                    f"Group '{name}' is not a trajectory group of {filename.name} and "
+                    f"holds none (available: {list(full_data)})"
+                )
+                if not copy_all_groups:
+                    raise ValueError(message)
+                logger.warning(message)
+            resolved.extend(found)
+        group_names = list(dict.fromkeys(resolved))
 
     output_files = {}
 
@@ -2484,10 +2541,13 @@ def split_hdf5_by_sub_experiments(
                     "translations", data=translations, compression="gzip"
                 )
 
-                # Quaternions for storage, scalar-first and sign-continuous like
-                # store_transformations (rows without a pose stay NaN)
-                rotations_quat = rotations_to_quaternions(rotations_mat, continuous=True)
-                grp.create_dataset("rotations", data=rotations_quat, compression="gzip")
+                # Rotations in the format of the source group. Quaternions are
+                # scalar-first and sign-continuous like store_transformations
+                # (rows without a pose stay NaN).
+                as_quaternion = quaternion_groups[group_name]
+                rotations = (rotations_to_quaternions(rotations_mat, continuous=True)
+                             if as_quaternion else rotations_mat)
+                grp.create_dataset("rotations", data=rotations, compression="gzip")
 
                 # Per-row datasets (source_frame, valid, t_master_us, extras)
                 for key, arr in sub_frame_data.items():
@@ -2495,11 +2555,25 @@ def split_hdf5_by_sub_experiments(
                         grp.create_dataset(key, data=arr, compression="gzip"), key
                     )
 
+                # Time axis of the rows, as in the export
+                rate = sample_rate if sample_rate is not None else group_data.get("sample_rate")
+                time_s, basis = derivative_time_axis(
+                    len(sub_transforms), rate,
+                    sub_frame_data.get("t_master_us"), sub_frame_data.get("source_frame"),
+                )
+
                 # Save metadata
-                grp.attrs["sample_rate"] = effective_sample_rate
+                if rate is not None:
+                    grp.attrs["sample_rate"] = float(rate)
                 grp.attrs["unit"] = group_data.get("unit", "m")
                 grp.attrs["num_frames"] = len(sub_transforms)
-                grp.attrs["duration"] = len(sub_transforms) / effective_sample_rate
+                # Without a valid sample rate the duration is the span of t_master_us
+                if _is_valid_rate(rate):
+                    grp.attrs["duration"] = len(sub_transforms) / float(rate)  # type: ignore
+                elif basis == "t_master_us":
+                    grp.attrs["duration"] = float(time_s[-1] - time_s[0])
+                else:
+                    grp.attrs["duration"] = float("nan")
                 grp.attrs["sub_experiment"] = sub_name
                 grp.attrs["original_file"] = str(filename.name)
                 if source_frame is not None:
@@ -2513,41 +2587,26 @@ def split_hdf5_by_sub_experiments(
                 if group_data.get("config") is not None:
                     grp.attrs["config"] = json.dumps(group_data["config"])
 
-                # Recalculate and save derivatives if multiple intervals were concatenated
-                # (derivatives are discontinuous at interval boundaries)
-                if len(intervals) > 1 or "derivatives" in group_data:
+                # Derivatives of the same order as in the source group, computed
+                # again on the rows of the split (intervals are concatenated, so
+                # the derivatives of the source do not hold at their joints).
+                # Same definition, units and time axis as store_transformations.
+                derivative_order = max(
+                    (int(key.rsplit("_", 1)[-1]) for key in group_data["derivatives"]
+                     if "_derivative_order_" in key and key.rsplit("_", 1)[-1].isdigit()),
+                    default=0,
+                )
+                if derivative_order > 0:
                     logger.info(f"  Recalculating derivatives for {group_name}")
-
-                    # Same definition, units and time axis as store_transformations:
-                    # per second, in the stored translation unit, quaternion-component
-                    # rates for the rotations.
-                    time_s, basis = derivative_time_axis(
-                        len(sub_transforms), effective_sample_rate,
-                        sub_frame_data.get("t_master_us"), sub_frame_data.get("source_frame"),
-                    )
-                    trans_derivs, rot_derivs = compute_derivatives(
-                        sub_transforms, rot_as_quaternion=True, derivative_order=2, time_s=time_s
-                    )
-                    unit_str = grp.attrs["unit"]
                     grp.attrs["derivative_time_basis"] = basis
-                    for order in (1, 2):
-                        suffix = "s" if order == 1 else f"s^{order}"
-                        ds = grp.create_dataset(
-                            f"translational_derivative_order_{order}",
-                            data=trans_derivs[order - 1],
-                            compression="gzip",
-                        )
-                        ds.attrs["unit"] = f"{unit_str}/{suffix}"
-                        ds = grp.create_dataset(
-                            f"rotational_derivative_order_{order}",
-                            data=rot_derivs[order - 1],
-                            compression="gzip",
-                        )
-                        ds.attrs["unit"] = f"1/{suffix}"
-                        ds.attrs["note"] = ROTATIONAL_DERIVATIVE_NOTE
+                    _store_derivatives(
+                        grp, sub_transforms, as_quaternion, derivative_order, time_s=time_s,
+                        unit=grp.attrs["unit"], time_unit=_derivative_time_unit(rate, basis),
+                        compression="gzip",
+                    )
 
         if n_groups_written == 0:
-            # No interval matched any row: do not leave a file without trajectories.
+            # No interval matched any row, so no file without trajectories is left.
             output_file.unlink()
             logger.warning(
                 f"No frames of {filename.name} lie in the intervals of '{sub_name}', "

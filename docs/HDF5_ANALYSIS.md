@@ -573,9 +573,11 @@ def split_hdf5_by_sub_experiments(
   - If provided, overrides `sub_experiments` parameter
   - **Auto-detects `frame_offset`** from `analysis.experiment.frame_interval[0]`
 - `output_dir`: Output directory (default: same as source file)
-- `group_names`: List of trajectory groups to split (default: all trajectory groups)
+- `group_names`: List of trajectory groups to split, also a parent group such as `"jts"` of a
+  `session.h5` (default: all trajectory groups)
 - `copy_all_groups`: If True, copies all trajectory groups, else only `group_names`
-- `sample_rate`: Sample rate in Hz (default: read from file)
+- `sample_rate`: Sample rate in Hz (default: the `sample_rate` attribute of each group). It sets
+  the time axis of the derivatives of files without `t_master_us`.
 - `frame_offset`: Offset to subtract from sub-experiment frame numbers of files without `source_frame` (written before JTS 1.2.0).
   - **Files with `source_frame`**: Rows are selected through `source_frame`, so the intervals are source frame numbers as in the config and no offset is applied
   - **Use case**: When HDF5 file frames start at 0, but sub-experiments are defined in original frame numbers
@@ -585,6 +587,13 @@ def split_hdf5_by_sub_experiments(
 
 **Returns:**
 Dictionary mapping sub-experiment names to output file paths
+
+Each group of a split file keeps the rotation format (quaternions or matrices) and the
+derivative order of the source group. The derivatives are computed again on the rows of the
+split, on the same time axis as in the export. Without a valid sample rate and without
+`t_master_us` they are per frame (unit attribute, for example `m/frame`), and the group
+attribute `duration` is NaN. With `t_master_us` but no valid sample rate, `duration` is the
+time span of the rows.
 
 **Example 1: Direct sub-experiments (no frame offset needed)**
 ```python
