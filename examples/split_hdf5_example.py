@@ -84,9 +84,9 @@ def main():
             "protrusion_retrusion": [21851, 23950],  # Forward/backward motion
             "chewing": [24400, 26051],  # Chewing motion
             "complex_motion": [  # Multiple intervals concatenated
-                [27000, 27500],
-                [28000, 28500],
-                [29000, 29500],
+                [18500, 19000],
+                [19500, 20000],
+                [26100, 26600],
             ],
         }
 

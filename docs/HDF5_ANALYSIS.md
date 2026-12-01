@@ -167,7 +167,7 @@ quaternions = data_quat['T_model_origin_mand_landmark_t']['rotations']  # (N, 4)
 
 ---
 
-#### `visualize_hdf5_trajectory`
+### `visualize_hdf5_trajectory()`
 
 Visualize a 3D trajectory from an HDF5 file with optional coordinate frames.
 
@@ -613,7 +613,7 @@ import jts.helper as hlp
 
 output_files = hlp.split_hdf5_by_sub_experiments(
     'jaw_motion.h5',
-    config_file='config/config_pm.json',  # Frame offset auto-detected!
+    config_file='config/config.json',  # Frame offset auto-detected!
     output_dir='sub_experiments/'
 )
 
@@ -653,9 +653,12 @@ Config structure:
       "sub_experiments": {
         "open_close": [15300, 18400],
         "chewing": [24400, 26051],
-        "complex": [[27000, 27500], [28000, 28500]]
+        "complex": [[18500, 19000], [26100, 26600]]
       }
-````
+    }
+  }
+}
+```
 
 **Notes:**
 - Frame indices are **inclusive**: `[start, end]` includes both start and end frames

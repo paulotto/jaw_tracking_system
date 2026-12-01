@@ -2174,7 +2174,7 @@ def split_hdf5_by_sub_experiments(
                         Example: {
                             'open_close': [15300, 18400],
                             'chewing': [24400, 26051],
-                            'complex': [[27000, 27500], [28000, 28500]]
+                            'complex': [[18500, 19000], [26100, 26600]]
                         }
                         If None, must provide config_file.
         config_file: Path to config JSON file containing sub_experiments definition.
@@ -2226,7 +2226,7 @@ def split_hdf5_by_sub_experiments(
         >>> # Sub-experiments use original frame numbers
         >>> output_files = hlp.split_hdf5_by_sub_experiments(
         ...     'jaw_motion.h5',
-        ...     config_file='config/config_pm.json',  # Automatically uses 15300 as offset
+        ...     config_file='config/config.json',  # Automatically uses 15300 as offset
         ...     output_dir='sub_experiments/'
         ... )
         >>>

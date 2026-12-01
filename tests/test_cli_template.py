@@ -27,7 +27,7 @@ import pytest
 from .synthetic_qtm import jaw_bodies, point_ct_at, write_qtm_mat
 
 TEMPLATE = Path(__file__).resolve().parents[1] / "config" / "config.json"
-N_FRAMES = 30000  # the template intervals end at frame 29500
+N_FRAMES = 27500  # the template intervals end at frame 27000
 
 # Landmarks in the body frames: incisor, left and right first molar.
 MAND_POINTS = np.array([[0.0, -10.0, 25.0], [22.0, -5.0, 0.0], [-22.0, -5.0, 0.0]])
@@ -158,3 +158,13 @@ def test_enable_tex_font_needs_a_latex_installation(monkeypatch, caplog):
         monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
         assert hlp.enable_tex_font() is True
         assert matplotlib.rcParams["text.usetex"]
+
+
+def test_template_sub_experiments_lie_in_the_experiment_interval():
+    """Otherwise the split of a template export finds no frames for them."""
+    experiment = json.loads(TEMPLATE.read_text())["analysis"]["experiment"]
+    start, end = experiment["frame_interval"]
+    for name, intervals in experiment["sub_experiments"].items():
+        intervals = intervals if isinstance(intervals[0], list) else [intervals]
+        for a, b in intervals:
+            assert start <= a <= b <= end, (name, a, b)
