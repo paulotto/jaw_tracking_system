@@ -350,15 +350,19 @@ class QualysisDataPlotUtils:
         self.data = data
 
     def visualize_qualysis_data(self, three_d: bool = False,
-                                frame_interval: Optional[Tuple[int, int]] = None) -> None:
+                                frame_interval: Optional[Tuple[int, int]] = None,
+                                show: bool = True) -> None:
         """
         Visualize motion capture data.
 
         Args:
             three_d: If True, create 3D plots; otherwise 2D component plots
             frame_interval: Optional (start, end) frames to visualize
+            show: Show the figures (``plt.show()``). If False, the figures
+                created here are closed again.
         """
         rigid_bodies = self.data.rigid_bodies
+        open_before = set(plt.get_fignums())
 
         # Determine frame range (inclusive end, like every JTS frame interval)
         if frame_interval:
@@ -372,7 +376,11 @@ class QualysisDataPlotUtils:
             self._plot_2d_components(rigid_bodies, start_frame, end_frame)
 
         plt.tight_layout()
-        plt.show()
+        if show:
+            plt.show()
+        else:
+            for num in set(plt.get_fignums()) - open_before:
+                plt.close(num)
 
     @staticmethod
     def _plot_3d_trajectories(rigid_bodies: Dict[str, RigidBody],

@@ -48,8 +48,8 @@ def template_session(tmp_path, gaps=()):
     return config
 
 
-def run_cli(monkeypatch, tmp_path, config):
-    """Run ``jts-analysis <config>`` in-process with a non-interactive backend."""
+def run_cli(monkeypatch, tmp_path, config, *flags):
+    """Run ``jts-analysis <config> [flags]`` in-process with a non-interactive backend."""
     import warnings
     import matplotlib
     matplotlib.use("Agg")
@@ -58,7 +58,7 @@ def run_cli(monkeypatch, tmp_path, config):
 
     cfg_path = tmp_path / "config.json"
     cfg_path.write_text(json.dumps(config))
-    monkeypatch.setattr(sys, "argv", ["jts-analysis", str(cfg_path)])
+    monkeypatch.setattr(sys, "argv", ["jts-analysis", str(cfg_path), *flags])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", UserWarning)  # plt.show() on Agg
         core.main()
@@ -87,3 +87,65 @@ def test_cli_runs_template_config(monkeypatch, tmp_path):
         assert g.attrs["unit"] == "m"
         np.testing.assert_array_equal(g["source_frame"][()], np.arange(start, end + 1))
         assert np.isfinite(g["translations"][()]).all()
+
+
+def _record_show_and_tex(monkeypatch):
+    import matplotlib.pyplot as plt
+    from jts import helper as hlp
+
+    calls = {"show": 0, "tex": 0}
+    monkeypatch.setattr(plt, "show", lambda *a, **k: calls.__setitem__("show", calls["show"] + 1))
+    monkeypatch.setattr(hlp, "enable_tex_font", lambda: calls.__setitem__("tex", calls["tex"] + 1))
+    return calls
+
+
+def test_cli_honors_show_plots_and_use_tex_font(monkeypatch, tmp_path):
+    """show_plots false: no figure is shown, the saved plots are still written.
+    use_tex_font true: the plots use LaTeX fonts.
+    """
+    import matplotlib.pyplot as plt
+
+    calls = _record_show_and_tex(monkeypatch)
+    config = template_session(tmp_path)
+    config["visualization"]["show_plots"] = False
+    config["visualization"]["use_tex_font"] = True
+    config["output"]["save_plots"] = True
+    open_before = len(plt.get_fignums())
+    from jts import core
+
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps(config))
+    monkeypatch.setattr(sys, "argv", ["jts-analysis", str(cfg_path)])
+    core.main()
+    assert calls == {"show": 0, "tex": 1}
+    # Only the figures kept for saving stay open (3D, 2D and export plot).
+    assert len(plt.get_fignums()) - open_before <= 3
+    plt.close("all")
+    out = Path(config["output"]["directory"])
+    assert any(out.rglob("*.png"))
+
+
+def test_cli_flags_plot_and_latex_override_the_config(monkeypatch, tmp_path):
+    calls = _record_show_and_tex(monkeypatch)
+    config = template_session(tmp_path)
+    config["visualization"]["show_plots"] = False
+    config["visualization"]["use_tex_font"] = False
+    run_cli(monkeypatch, tmp_path, config, "--plot", "--latex")
+    assert calls["show"] > 0 and calls["tex"] == 1
+
+
+def test_enable_tex_font_needs_a_latex_installation(monkeypatch, caplog):
+    import shutil
+    import matplotlib
+    from jts import helper as hlp
+
+    monkeypatch.setattr(hlp, "USE_TEX_FONT", hlp.USE_TEX_FONT)  # restored afterwards
+    with matplotlib.rc_context():
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        with caplog.at_level("WARNING"):
+            assert hlp.enable_tex_font() is False
+        assert "no LaTeX installation" in caplog.text
+        assert not matplotlib.rcParams["text.usetex"]
+        monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+        assert hlp.enable_tex_font() is True
+        assert matplotlib.rcParams["text.usetex"]

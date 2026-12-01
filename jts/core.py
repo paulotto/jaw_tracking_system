@@ -634,6 +634,10 @@ class JawMotionAnalysis:
 
         self._check_append_group()
 
+        # LaTeX fonts in the plots (visualization.use_tex_font, jts-analysis --latex)
+        if self.config.get('visualization', {}).get('use_tex_font', False):
+            hlp.enable_tex_font()
+
         # Check if streaming mode
         self.is_streaming = config['data_source'].get('mode', 'offline') == 'streaming'
 
@@ -736,8 +740,24 @@ class JawMotionAnalysis:
 
             self.motion_data.plot_utils.visualize_qualysis_data(  # type: ignore
                 three_d=viz_config.get('raw_data_3d', False),
-                frame_interval=experiment_interval
+                frame_interval=experiment_interval,
+                show=self.show_plots,
             )
+
+    @property
+    def show_plots(self) -> bool:
+        """``visualization.show_plots`` (default True, ``jts-analysis --plot`` sets it)."""
+        return bool(self.config.get('visualization', {}).get('show_plots', True))
+
+    def _show_or_close(self, fig: 'plt.Figure', keep: bool = False) -> None:
+        """
+        Show the open figures if ``visualization.show_plots`` is true. Else
+        close ``fig``, unless it is kept for saving (``keep``).
+        """
+        if self.show_plots:
+            plt.show()
+        elif not keep:
+            plt.close(fig)
 
     def analyze_sub_experiments(self) -> Dict[str, np.ndarray]:
         """
@@ -1272,24 +1292,24 @@ class JawMotionAnalysis:
             'grid_alpha': plot_style.get('grid', {}).get('alpha', 0.3)
         }
 
-        hlp.plot_trajectories(
+        fig, _ = hlp.plot_trajectories(
             [trajectory],
             title=title,
             labels=[label],
             **plot_params
         )
-        plt.show()
+        self._show_or_close(fig)
 
         # Also plot 2D if configured
         if viz_config.get('plot_2d_components', True):
             plot_params['plot_3d'] = False
-            hlp.plot_trajectories(
+            fig, _ = hlp.plot_trajectories(
                 [trajectory],
                 title=f"{title} (2D Components)",
                 labels=[label],
                 **plot_params
             )
-            plt.show()
+            self._show_or_close(fig)
 
     def visualize_results(self) -> None:
         """Visualize analysis results based on configuration and collect figures for later saving."""
@@ -1348,7 +1368,7 @@ class JawMotionAnalysis:
             labels=labels,
             **plot_params
         )
-        plt.show()
+        self._show_or_close(fig, keep=True)
         self._figures_to_save.append((fig, 'jaw_motion_all_3d.png', 'png'))
 
         # Plot 2D components if configured
@@ -1360,7 +1380,7 @@ class JawMotionAnalysis:
                 labels=labels,
                 **plot_params
             )
-            plt.show()
+            self._show_or_close(fig, keep=True)
             self._figures_to_save.append((fig, 'jaw_motion_all_2d.png', 'png'))
 
         # Plot only the export trajectory if configured
@@ -1372,7 +1392,7 @@ class JawMotionAnalysis:
                 labels=[self.active_trajectory_label],
                 **plot_params
             )
-            plt.show()
+            self._show_or_close(fig, keep=True)
             self._figures_to_save.append((fig, f'trajectory_export_{self.active_trajectory_label}.png', 'png'))
 
     def analyze_motion(self) -> Dict[str, np.ndarray]:
@@ -1778,9 +1798,11 @@ def main():
     )
     parser.add_argument('config', help='Path to JSON configuration file')
     parser.add_argument('--verbose', '-v', action='store_true', help='Enable verbose output')
-    parser.add_argument('--plot', '-p', action='store_true', help='Show plots during analysis')
+    parser.add_argument('--plot', '-p', action='store_true',
+                        help='Show the plots during the analysis (sets visualization.show_plots)')
     parser.add_argument('--latex', action='store_true', 
-                        help='Enable LaTeX font rendering for plots (requires LaTeX installation)')
+                        help='Render the plots with LaTeX fonts (sets visualization.use_tex_font, '
+                             'requires a LaTeX installation)')
 
     args = parser.parse_args()
 
@@ -1792,44 +1814,15 @@ def main():
         # Load configuration
         config = ConfigManager.load_config(args.config)
 
-        # Override plot settings if requested
-        if args.plot:
-            if 'visualization' not in config:
-                config['visualization'] = {}
-            config['visualization']['show_plots'] = True
-
-        # Handle LaTeX command-line argument
-        # Only enable LaTeX if explicitly requested via --latex flag
-        use_latex = args.latex
-        
-        if use_latex:
-            logger.info("LaTeX rendering enabled via command-line argument")
-
-        # Set PGF/LaTeX plotting option globally in helper.py if requested
-        if use_latex:
-            try:
-                hlp.USE_TEX_FONT = True
-                # Re-apply matplotlib PGF/LaTeX settings if needed
-                import matplotlib
-                matplotlib.rcParams.update({
-                    "pgf.texsystem": "pdflatex",
-                    "text.usetex": True,
-                    "font.family": "serif",
-                    "font.size": 10,  # Match your document's font size
-                    "axes.labelsize": 10,
-                    "legend.fontsize": 8,
-                    "font.serif": ["Times New Roman", "Times", "DejaVu Serif", "serif"],
-                    "font.sans-serif": [],
-                    "pgf.rcfonts": False,
-                    "pgf.preamble": r"\usepackage{mathptmx}\usepackage[utf8x]{inputenc}\usepackage[T1]{fontenc}",
-                })
-                # plt.switch_backend("pgf")
-                logger.info("✓ LaTeX rendering enabled for plots")
-            except Exception as e:
-                logger.warning(f"⚠ LaTeX rendering requested but not available: {e}")
-                logger.warning("  Falling back to standard matplotlib fonts")
-                logger.warning("  To enable LaTeX: install a LaTeX distribution (e.g., TeX Live, MiKTeX)")
-                hlp.USE_TEX_FONT = False
+        # Command-line overrides of the visualization settings: --plot shows
+        # the plots, --latex renders them with LaTeX fonts.
+        if args.plot or args.latex:
+            viz_config = config.setdefault('visualization', {})
+            if args.plot:
+                viz_config['show_plots'] = True
+            if args.latex:
+                logger.info("LaTeX rendering requested via command-line argument")
+                viz_config['use_tex_font'] = True
 
         # Create and run analysis
         analysis = JawMotionAnalysis(config)

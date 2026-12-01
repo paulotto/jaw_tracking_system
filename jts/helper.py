@@ -34,31 +34,23 @@ from typing import Any, List, Dict, Tuple, Optional, Union
 from scipy.signal import savgol_filter
 from scipy.spatial.transform import Rotation as R
 
-# Global variable to enable PGF/LaTeX output for matplotlib
-USE_TEX_FONT = False  # Set to True to enable PGF/LaTeX output globally
+# Global variable to enable PGF/LaTeX output for matplotlib. Set it with
+# enable_tex_font() (``visualization.use_tex_font`` or ``jts-analysis --latex``).
+USE_TEX_FONT = False
 
-if USE_TEX_FONT:
-    try:
-        import matplotlib
-
-        matplotlib.rcParams.update(
-            {
-                "pgf.texsystem": "pdflatex",
-                "text.usetex": True,
-                "font.family": "serif",
-                "font.size": 10,  # Match your document's font size
-                "axes.labelsize": 10,
-                "legend.fontsize": 8,
-                "font.serif": ["Times New Roman", "Times", "DejaVu Serif", "serif"],
-                "font.sans-serif": [],
-                "pgf.rcfonts": False,
-                "pgf.preamble": r"\usepackage{mathptmx}\usepackage[utf8x]{inputenc}\usepackage[T1]{fontenc}",
-            }
-        )
-        # plt.switch_backend("pgf")
-    except Exception:
-        # LaTeX not available, silently fall back to default matplotlib fonts
-        USE_TEX_FONT = False
+# Matplotlib settings for LaTeX fonts in the plots
+TEX_FONT_RC_PARAMS = {
+    "pgf.texsystem": "pdflatex",
+    "text.usetex": True,
+    "font.family": "serif",
+    "font.size": 10,  # Match your document's font size
+    "axes.labelsize": 10,
+    "legend.fontsize": 8,
+    "font.serif": ["Times New Roman", "Times", "DejaVu Serif", "serif"],
+    "font.sans-serif": [],
+    "pgf.rcfonts": False,
+    "pgf.preamble": r"\usepackage{mathptmx}\usepackage[utf8x]{inputenc}\usepackage[T1]{fontenc}",
+}
 
 
 # Custom logger with colors
@@ -138,6 +130,32 @@ def setup_logger(name: str = __name__, level: int = logging.INFO) -> logging.Log
 
 # Set up module logger
 logger = setup_logger(__name__)
+
+
+def enable_tex_font() -> bool:
+    """
+    Render the matplotlib plots with LaTeX fonts (:data:`TEX_FONT_RC_PARAMS`).
+
+    Needs a LaTeX installation (``latex`` or ``pdflatex`` on the ``PATH``).
+    Without one, the plots keep the default fonts and a warning is logged.
+
+    Returns:
+        True if LaTeX fonts are enabled.
+    """
+    global USE_TEX_FONT
+    import shutil
+
+    if shutil.which("latex") is None and shutil.which("pdflatex") is None:
+        logger.warning(
+            "LaTeX fonts requested, but no LaTeX installation (latex, pdflatex) was found. "
+            "The plots use the default matplotlib fonts."
+        )
+        USE_TEX_FONT = False
+        return False
+    plt.rcParams.update(TEX_FONT_RC_PARAMS)
+    USE_TEX_FONT = True
+    logger.info("LaTeX fonts enabled for the plots")
+    return True
 
 
 def enable_better_3d_rotation(ax):
