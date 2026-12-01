@@ -761,6 +761,9 @@ def _set_axes_equal(ax):
 
 # File I/O utilities
 
+# Datasets of an exported trajectory group that are not per-row extras.
+_TRAJECTORY_DATASETS = ("translations", "rotations", "transformations")
+
 
 def rotations_to_quaternions(rotations: np.ndarray, continuous: bool = False) -> np.ndarray:
     """
@@ -959,6 +962,9 @@ def store_transformations(
         raise ValueError(
             "frame_datasets list length must match transformation list length"
         )
+    for frame_data in frame_datasets or []:
+        for key in frame_data or {}:
+            check_frame_dataset_name(key)
 
     with h5py.File(filename, mode) as f:
         if mode == "w":
@@ -1067,6 +1073,20 @@ def _store_single_transformation(
         group.attrs["derivative_time_basis"] = basis
         _store_derivatives(group, T_t, store_as_quaternion, derivative_order,
                            time_s=time_s, scale_factor=scale_factor, unit=unit or "mm")
+
+
+def check_frame_dataset_name(key: str) -> None:
+    """
+    Reject a per-row dataset name that a trajectory group already uses.
+
+    Raises:
+        ValueError: For ``translations``, ``rotations``, ``transformations``
+            and the derivative datasets (``*_derivative_order_*``).
+    """
+    if key in _TRAJECTORY_DATASETS or "_derivative_order_" in key:
+        raise ValueError(
+            f"frame dataset name '{key}' is reserved for the trajectory datasets of a group"
+        )
 
 
 def _annotate_frame_dataset(ds: h5py.Dataset, key: str) -> None:
@@ -1295,10 +1315,6 @@ def relative_rotation(
 # ============================================================================
 # HDF5 File Loading and Inspection Functions
 # ============================================================================
-
-
-# Datasets of an exported trajectory group that are not per-row extras.
-_TRAJECTORY_DATASETS = ("translations", "rotations", "transformations")
 
 
 def is_trajectory_group(obj: Any) -> bool:

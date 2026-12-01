@@ -165,3 +165,71 @@ def test_derivative_time_axis_warns_without_sample_rate(caplog):
         assert basis == "sample_rate"
         np.testing.assert_allclose(t, [0.0, 1.0, 2.0])
         assert any("sample rate" in r.getMessage() for r in caplog.records)
+
+
+class _NoTimes:
+    frame_rate = RATE
+
+    def frame_times_us(self, frames):
+        return np.full(np.shape(frames), np.nan)
+
+
+def _analysis(monkeypatch, tmp_path, motion=None, **output):
+    config = {
+        "data_source": {"type": "qualisys", "filename": "dummy.mat"},
+        "analysis": {"calibration": {}, "relative_motion": {"reference_body": "A", "moving_body": "B"},
+                     "experiment": {"frame_interval": [0, 9]}, "smoothing": {"enabled": False},
+                     "coordinate_transform": {"enabled": False}},
+        "output": {"directory": str(tmp_path), "save_csv": False, "derivative_order": 1, **output},
+    }
+    monkeypatch.setattr(core.JawMotionAnalysis, "_create_motion_data_handler",
+                        lambda self: motion or _NoTimes())
+    analysis = core.JawMotionAnalysis(config)
+    T = _constant_velocity(np.arange(10) / RATE)
+    analysis.trajectories["T_model_origin_mand_landmark_t"] = T
+    analysis.source_frames = np.arange(10)
+    analysis.active_trajectory = T
+    analysis.active_trajectory_label = "raw"
+    return analysis
+
+
+def test_all_nan_master_time_not_written(monkeypatch, tmp_path):
+    """A source whose frame times are all unknown writes no t_master_us."""
+    analysis = _analysis(monkeypatch, tmp_path)
+    analysis.save_results()
+    with h5py.File(tmp_path / "jaw_motion.h5", "r") as f:
+        g = f["T_model_origin_mand_landmark_t"]
+        assert "t_master_us" not in g
+        assert g.attrs["derivative_time_basis"] == "source_frame"
+
+
+@pytest.mark.parametrize("key", ["source_frame", "valid", "t_master_us", "translations",
+                                 "rotations", "translational_derivative_order_1"])
+def test_frame_dataset_reserved_names_rejected(monkeypatch, tmp_path, key):
+    analysis = _analysis(monkeypatch, tmp_path)
+    analysis.frame_datasets[key] = np.zeros(10)
+    with pytest.raises(ValueError, match="reserved"):
+        analysis.save_results()
+
+
+def test_store_rejects_reserved_frame_dataset(tmp_path):
+    T = _constant_velocity(np.arange(5) / RATE)
+    with pytest.raises(ValueError, match="reserved"):
+        _store(tmp_path / "r.h5", T, {"rotations": np.zeros(5)})
+    with pytest.raises(ValueError, match="reserved"):
+        _store(tmp_path / "r.h5", T, {"rotational_derivative_order_2": np.zeros(5)})
+    _store(tmp_path / "r.h5", T, {"gap_filled": np.zeros(5, dtype=bool)})  # extra name is fine
+
+
+@pytest.mark.parametrize("source", [{"type": "qualisys", "filename": "rec.mat"},
+                                    {"type": "aruco_camera", "filename": "rec.mat"}])
+def test_append_group_rejects_mat_source_up_front(monkeypatch, source):
+    config = {
+        "data_source": source,
+        "analysis": {"calibration": {}, "relative_motion": {"reference_body": "A", "moving_body": "B"},
+                     "experiment": {"frame_interval": [0, 9]}},
+        "output": {"hdf5_append_group": "jts"},
+    }
+    monkeypatch.setattr(core.JawMotionAnalysis, "_create_motion_data_handler", lambda self: _NoTimes())
+    with pytest.raises(ValueError, match="hdf5_append_group"):
+        core.JawMotionAnalysis(config)

@@ -632,6 +632,8 @@ class JawMotionAnalysis:
         self.active_trajectory = None
         self.active_trajectory_label = ""
 
+        self._check_append_group()
+
         # Check if streaming mode
         self.is_streaming = config['data_source'].get('mode', 'offline') == 'streaming'
 
@@ -647,6 +649,24 @@ class JawMotionAnalysis:
         else:
             # Use existing offline handler
             self.motion_data = self._create_motion_data_handler()
+
+    def _check_append_group(self) -> None:
+        """Reject ``output.hdf5_append_group`` for a data source that is not HDF5.
+
+        Appending writes into ``data_source.filename``. A Qualisys ``.mat``
+        export is no session file (and a MATLAB v7.3 file must not be
+        changed), so this fails before the analysis instead of at the export.
+        """
+        if not (self.config.get('output') or {}).get('hdf5_append_group'):
+            return
+        source = self.config.get('data_source') or {}
+        filename = str(source.get('filename') or '')
+        if source.get('type') == 'qualisys' or filename.lower().endswith('.mat'):
+            raise ValueError(
+                "output.hdf5_append_group writes into an HDF5 data source (a JTS-MM "
+                f"session.h5), not into the {source.get('type')} file {filename!r}. "
+                "Remove it to write output.hdf5_filename instead."
+            )
 
     def _create_motion_data_handler(self) -> MotionCaptureData:
         """
@@ -1040,15 +1060,27 @@ class JawMotionAnalysis:
             return None
         return getter(np.asarray(frames, dtype=np.int64))
 
+    # Per-row datasets the export writes itself (frame_datasets must not reuse them).
+    RESERVED_FRAME_DATASETS = ('source_frame', 'valid', 't_master_us')
+
+    def _check_frame_dataset_names(self) -> None:
+        for key in self.frame_datasets:
+            if key in self.RESERVED_FRAME_DATASETS:
+                raise ValueError(
+                    f"frame dataset name '{key}' is reserved, the export writes it itself"
+                )
+            hlp.check_frame_dataset_name(key)
+
     def _per_frame_datasets(self, n: int) -> Dict[str, np.ndarray]:
         """Per-row datasets exported beside the main trajectory (length ``n``)."""
+        self._check_frame_dataset_names()
         out: Dict[str, np.ndarray] = {}
         frames = self.source_frames
         if frames is None or len(frames) != n:
             return out
         out['source_frame'] = np.asarray(frames, dtype=np.int64)
         t_us = self.frame_times_us(frames)
-        if t_us is not None:
+        if t_us is not None and np.isfinite(np.asarray(t_us, dtype=np.float64)).any():
             out['t_master_us'] = np.asarray(t_us, dtype=np.float64)
         for key, arr in self.frame_datasets.items():
             arr = np.asarray(arr)

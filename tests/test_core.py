@@ -213,7 +213,7 @@ def test_save_hdf5_results_passes_append_kwargs(monkeypatch, tmp_path):
     session.write_bytes(b"")  # path only; store is mocked
 
     config = {
-        "data_source": {"type": "qualisys", "filename": str(session)},
+        "data_source": {"type": "aruco_camera", "filename": str(session)},
         "analysis": {
             "calibration": {},
             "relative_motion": {"reference_body": "A", "moving_body": "B"},
