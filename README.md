@@ -17,6 +17,7 @@ The models for the hardware components are provided as STL files and inside a Fr
 - [Quick Start](#quick-start)
 - [Configuration](#configuration)
 - [Setup and Usage](#setup-and-usage)
+- [ArUco Camera Tracking and JTS-MM](#aruco-camera-tracking-and-jts-mm)
 - [Extending the Framework](#extending-the-framework)
 - [Documentation](#documentation)
 - [Examples](#examples---working-with-the-processed-data)
@@ -30,14 +31,14 @@ The models for the hardware components are provided as STL files and inside a Fr
 ## Features
 - **Customizable Hardware**: 3D-printable, low-cost components for jaw tracking
 - **Flexible Analysis Pipeline**: Calibration, relative motion, coordinate transformation, smoothing, export
-- **Motion Capture Support**: Abstract base classes for Qualisys (extensible to other systems)
+- **Motion Capture Support**: Qualisys exports and ArUco camera tracking from [JTS-MM](https://github.com/paulotto/jts-mm), with abstract base classes for other systems
 - **Real-time & Offline**: Supports both offline analysis and real-time streaming (in development)
 - **HDF5 Analysis Tools**: 
   - Split recordings by sub-experiments with automatic frame offset handling
   - Plot derivatives (velocity, acceleration) alongside trajectories
   - Compare raw vs smoothed data with comprehensive visualization
 - **Easy Configuration**: JSON-based configuration system
-- **Comprehensive Testing**: Test suite for core functionality (24 tests)
+- **Comprehensive Testing**: Test suite for the analysis pipeline, the data sources and the HDF5 tools
 - **Well Documented**: Complete API reference and examples
 
 ## Hardware
@@ -98,7 +99,7 @@ python -m jts.core path/to/config.json
 ## Configuration
 
 All analysis parameters are specified in a JSON config file. Key sections include:
-- `data_source`: Type (e.g., "qualisys"), filename, and system-specific parameters
+- `data_source`: Type ("qualisys" or "aruco_camera"), filename, and system-specific parameters
 - `analysis`: Calibration, experiment intervals, smoothing, coordinate transforms
 - `output`: Output directory, file formats, export options
 - `visualization`: Plotting options
@@ -235,13 +236,30 @@ results = analysis.run_analysis()
 #### Output
 
 The pipeline produces:
-- **HDF5 files** with transformation matrices and derivatives (velocity, acceleration)
+- **HDF5 files** with transformation matrices and derivatives (velocity, acceleration) per second,
+  plus the source frame, a validity flag and, for camera sources, the acquisition time of every row
+- **CSV files** with translations and quaternions in the same unit as the HDF5 file
 - **Visualizations** of 3D trajectories
 - **Filtered kinematic data** using bidirectional Savitzky-Golay filtering
 
 ### Real-time Streaming (Experimental)
 
 The system supports real-time data streaming via the `streaming` configuration, but this mode has not been fully validated. For robust use, the offline workflow is recommended. See [config/README.md](config/README.md) for streaming configuration options.
+
+## ArUco Camera Tracking and JTS-MM
+
+[JTS-MM](https://github.com/paulotto/jts-mm) is the multimodal successor of JTS. It records jaw
+motion with ArUco markers and cameras together with EMG and IMU data and uses JTS for the jaw
+kinematics. JTS reads its pose files with the `aruco_camera` data source, either a standalone
+tracking file or a multimodal `session.h5`.
+
+```json
+"data_source": {"type": "aruco_camera", "mode": "offline", "filename": "path/to/session.h5"}
+```
+
+The rigid bodies are `HP`, `MP` and `CT`, as with Qualisys. See
+[docs/ARUCO_CAMERA.md](docs/ARUCO_CAMERA.md) for the file layouts JTS reads and how dropped
+camera frames are handled.
 
 ## Extending the Framework
 
@@ -254,6 +272,7 @@ The system supports real-time data streaming via the `streaming` configuration, 
 - **[HDF5 Analysis Guide](docs/HDF5_ANALYSIS.md)** - Complete API reference for HDF5 analysis functions
 - **[HDF5 Quick Start](docs/HDF5_QUICKSTART.md)** - Quick examples and common use cases  
 - **[Configuration Guide](config/README.md)** - JSON configuration file reference
+- **[ArUco Camera Data Source](docs/ARUCO_CAMERA.md)** - Reading JTS-MM camera tracking files
 
 ## Examples - Working With the Processed Data
 
@@ -334,6 +353,7 @@ plt.show()
 jaw_tracking_system/
 ├── jts/                              # Core package
 │   ├── __init__.py
+│   ├── aruco_camera.py              # ArUco camera data source (JTS-MM files)
 │   ├── calibration_controllers.py   # Calibration point collection
 │   ├── core.py                      # Main analysis pipeline
 │   ├── helper.py                    # Utility functions and HDF5 tools
@@ -346,6 +366,7 @@ jaw_tracking_system/
 │   ├── README.md                    # Configuration guide
 │   └── config.json                  # Configuration template
 ├── docs/
+│   ├── ARUCO_CAMERA.md             # ArUco camera data source and file layouts
 │   ├── HDF5_ANALYSIS.md            # Complete HDF5 API reference
 │   └── HDF5_QUICKSTART.md          # Quick start guide for HDF5 tools
 ├── examples/
@@ -357,12 +378,18 @@ jaw_tracking_system/
 │   ├── JTS_Models.FCStd            # FreeCAD project file
 │   ├── JTS_Mouth_Marker.stl        # Mouthpiece with markers
 │   └── JTS_Teeth_Attachment.stl    # Teeth attachment
-├── tests/                           # Test suite (24 tests)
+├── tests/                           # Test suite
 │   ├── __init__.py
+│   ├── test_aruco_camera.py
+│   ├── test_aruco_trigger_grid.py
 │   ├── test_core.py
+│   ├── test_export_units.py
+│   ├── test_hdf5_nan_rows.py
 │   ├── test_helper.py
+│   ├── test_interval_transitions.py
 │   ├── test_precision_analysis.py
-│   └── test_qualisys.py
+│   ├── test_qualisys.py
+│   └── test_smoothing_gaps.py
 ├── CHANGELOG.md
 ├── CITATION.cff
 ├── LICENSE

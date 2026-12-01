@@ -12,7 +12,7 @@ with a Qualisys motion capture system.
 ```json
 {
   "data_source": {                        // Source and mode of motion capture data
-    "type": "qualisys",                   // Type of system: "qualisys" or "aruco_camera" (docs/ARUCO_CAMERA.md)
+    "type": "qualisys",                   // Type of system, "qualisys" or "aruco_camera" (docs/ARUCO_CAMERA.md)
     "mode": "offline",                    // "offline" (file-based) or "streaming" (real-time)
     "filename": "path/data.mat",          // Path to data file (required for "offline" mode)
       
@@ -123,7 +123,7 @@ with a Qualisys motion capture system.
       "coordinate_transform": {           // Coordinate system registration
         "enabled": true,                  // Whether to perform coordinate transformation
         "calibration_type": "maxillary",  // Which calibration points to use for registration
-        "model_points": [                 // Model points paired in order with the calibration points (incisor, left molar, right molar; model coordinates)
+        "model_points": [                 // Model points paired in order with the calibration points in model coordinates (incisor, left molar, right molar)
           [-0.244678, -109.416, 101.356],
           [23.6189, -106.201, 73.9031],
           [-24.0445, -106.078, 74.1795]

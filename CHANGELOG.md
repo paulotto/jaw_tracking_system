@@ -9,6 +9,100 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.2.0] - 2026-12-01
+
+### Upgrade Notes
+Existing configuration files keep working without edits. For data without tracking gaps, the
+calibration and the trajectory of a single experiment interval are the same as with 1.1.1. The
+following outputs change.
+- **Derivatives** in the HDF5 export are now per second and in the stored translation unit.
+  Version 1.1.1 wrote them per frame and in millimetres, also when `output.scale_factor` converted
+  the translations (the template converts to metres). To compare with old files, divide the new
+  first derivatives by `scale_factor` and the sample rate (old = new / scale_factor / sample_rate)
+  and the second derivatives by `scale_factor` and the squared sample rate.
+- **CSV files** now use `output.scale_factor` and `output.unit` like the HDF5 file and start
+  with two `#` header lines. `np.loadtxt` and `load_csv_to_transformations()` skip them. With
+  pandas, pass `comment="#"`.
+- **Connected intervals** (sub-experiments with `connect_intervals`) contain one more row per
+  junction, and the interpolated rows differ slightly (see Changed).
+- **Landmark order.** The README table of the six landmarks was wrong. Point 1 is the incisor and
+  points 2 and 3 are the left and right first molars, as the template `model_points` and
+  `coordinate_origin_index = 0` assume. Configurations digitized after the old table (incisor as
+  point 3) should list the calibration points in the corrected order.
+
+### Added
+- **ArUco camera data source** (`jts/aruco_camera.py`, `"type": "aruco_camera"`). It reads the
+  camera tracking of [JTS-MM](https://github.com/paulotto/jts-mm), either a standalone tracking
+  HDF5 file or a multimodal JTS-MM `session.h5`. Rows of a multimodal session are placed on the
+  camera trigger grid, so that dropped camera frames become NaN poses and frame indices stay
+  proportional to time. The supported file layouts are described in `docs/ARUCO_CAMERA.md`. The
+  module needs only `h5py` and `numpy`.
+- **Per-row datasets** in every exported HDF5 trajectory group. `source_frame` is the frame index
+  in the data source (`-1` for interpolated transition rows), `valid` marks rows with a measured
+  pose, and `t_master_us` is the acquisition time in microseconds for data sources with
+  per-frame timestamps (the camera source). The derivatives use `t_master_us` as time axis when
+  it is present.
+- **`output.hdf5_append_group`** writes the trajectories into a group of `data_source.filename`
+  (for example `/jts` of a `session.h5`) instead of a separate `jaw_motion.h5`.
+- **Unit attributes** on the derivative datasets (`unit`, e.g. `m/s`, `m/s^2`, `1/s`) and the
+  group attribute `derivative_time_basis`.
+- **API additions.** `MotionCaptureData.frame_times_us()` (hook for data sources with
+  timestamps), `JawMotionAnalysis.frame_times_us()`, `JawMotionAnalysis.source_frames`,
+  `JawMotionAnalysis.sub_experiment_source_frames`, `JawMotionAnalysis.frame_datasets` (extra
+  per-row datasets to export), `MultiIntervalProcessor.source_frames`, and in `jts.helper` the
+  functions `rotations_to_quaternions()`, `quaternions_to_rotations()` and
+  `derivative_time_axis()`. New keyword arguments are `mode`, `parent_group` and
+  `frame_datasets` of `store_transformations()`, `time_s` and `scale_factor` of
+  `compute_derivatives()`, and `scale_factor` and `unit` of `save_transformation_to_csv()`.
+- **Static figure export without Chrome.** `JawMotionVisualizer.export_for_latex()` falls back to
+  matplotlib when Kaleido cannot find Chrome (for example on linux-arm64).
+- **Tests** for the camera source, the trigger grid, interval transitions, smoothing with
+  tracking gaps, export units, HDF5 tools on files with NaN rows and the inclusive interval
+  convention.
+- `docs/ARUCO_CAMERA.md` and a JTS-MM section in the README.
+
+### Changed
+- **Inclusive frame intervals everywhere.** `[start, end]` covers `end - start + 1` frames.
+  `T_from_rigid_body()`, `get_rigid_body_transform()` and the raw-data plots now include the end
+  frame, like the calibration and the relative motion did already. The default interval of a
+  whole recording is `(0, total_frames - 1)`.
+- **Interval transitions** bridge only the frames that are missing between two intervals. Both
+  real end frames are kept. Version 1.1.1 repeated the last pose of the previous interval and
+  dropped the first frame of the next one. A pose that is missing at an interval edge no longer
+  stops the analysis. The transition then starts or ends at the nearest frame with a pose, and
+  the missing frames stay NaN.
+- **Lost tracking (NaN poses).** Relative transforms are NaN for frames where a body has no pose.
+  The averaged calibration transforms ignore NaN frames and log how many were dropped. The
+  export writes NaN rows instead of raising. NaN warnings give the number of frames and the
+  first few frame indices instead of the full list.
+- **`TransformationFilter`** smooths each run of finite poses separately and keeps tracking gaps
+  NaN. Runs shorter than the window use the largest odd window that fits, or stay unfiltered.
+  Gap-free input gives the same result as before.
+- **Rotational derivatives** are computed from sign-continuous quaternions, so a `q` to `-q`
+  flip no longer produces a spike. They are rates of the quaternion components (dq/dt in 1/s)
+  and not angular velocities in rad/s. The documentation and plot labels now say so.
+- **`split_hdf5_by_sub_experiments()`** computes the derivatives of the split files like the
+  main export (quaternion rates per second with unit attributes). Version 1.1.1 wrote rates of
+  rotation vectors there.
+- **scikit-learn** is imported only for the PCA of the landmark calibration, so loading data and
+  the HDF5 tools work without it. It remains a dependency.
+- **Calibration prompts** of the interactive calibration name the teeth to touch.
+
+### Fixed
+- `split_hdf5_by_sub_experiments()` stored the quaternions scalar-last, while every reader of JTS
+  expects scalar-first. Split files are now scalar-first.
+- `load_hdf5_transformations()`, `compare_hdf5_trajectories()` and `plot_trajectories()` read and
+  plot files with NaN rows. Invalid quaternions in the Plotly viewer become identity rotations
+  with a warning instead of an error.
+- `scripts/bump_version.py` wrote a stale version into `jts/__init__.py`. It now edits the file in
+  place and also covers the new modules and tests.
+- Landmark table in the README, the configuration guide and the calibration prompts (see
+  Upgrade Notes).
+- Licence fields of the test modules (CC BY-NC-SA 4.0 like the package), licence fields of the
+  FreeCAD project, and metadata of the README images removed.
+
+---
+
 ## [1.1.1] - 2026-02-04
 
 ### Added
@@ -246,12 +340,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Version History
 
 - **Unreleased**: (empty)
+- **1.2.0** (2026-12-01): ArUco camera data source for JTS-MM files, inclusive frame intervals, NaN-safe processing and export, per-row time and validity, derivatives per second
 - **1.1.1** (2026-02-04): HDF5 splitting & derivatives, metadata improvements, version management tooling, comprehensive setup documentation
 - **1.1.0** (2025-10-16): New HDF5 analysis features, LaTeX rendering fixes, comprehensive testing
 - **1.0.4** (2025-10-16): Major code quality improvements, type safety enhancements, all type errors resolved
 - **1.0.3** (2025-06-03): Initial public release
 
-[Unreleased]: https://github.com/paulotto/jaw_tracking_system/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/paulotto/jaw_tracking_system/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/paulotto/jaw_tracking_system/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/paulotto/jaw_tracking_system/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/paulotto/jaw_tracking_system/compare/v1.0.4...v1.1.0
 [1.0.4]: https://github.com/paulotto/jaw_tracking_system/compare/v1.0.3...v1.0.4
