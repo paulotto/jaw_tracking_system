@@ -226,3 +226,15 @@ def test_split_concatenates_source_intervals(tmp_path):
         np.testing.assert_array_equal(f["g/source_frame"][()], [100, 101, 102, 207, 208, 209])
         # The bridge rows lie outside both intervals and are not copied.
         assert f["g/translations"].shape == (6, 3)
+
+
+def test_plot_trajectories_without_font_sizes():
+    """No axes_label_fontsize (a config without plot_style): the label padding uses
+    the matplotlib default size instead of failing on None.
+    """
+    import matplotlib.pyplot as plt
+
+    T = _trajectory()
+    for plot_3d in (True, False):
+        fig, _ = hlp.plot_trajectories([T], plot_3d=plot_3d, plot_rot=True)
+        plt.close(fig)

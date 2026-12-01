@@ -520,6 +520,11 @@ def plot_trajectories(
     if legend_fontsize:
         plt.rcParams["legend.fontsize"] = legend_fontsize
 
+    # Label padding scales with the label size (matplotlib's size if none is given)
+    if not axes_label_fontsize:
+        from matplotlib.font_manager import FontProperties
+        axes_label_fontsize = FontProperties(size=plt.rcParams["axes.labelsize"]).get_size_in_points()
+
     if plot_3d:
         fig, ax = _plot_3d_trajectories(
             T_list,
