@@ -18,10 +18,10 @@ Usage:
     python scripts/bump_version.py --show-current
 
 Files updated:
-    - jts/*.py (8 modules): __version__, __copyright__, __date__
-    - jts/__init__.py: __version__, __author__, __copyright__
+    - jts/*.py (9 modules): __version__, __copyright__, __date__
+    - jts/__init__.py: __version__, __copyright__
     - examples/*.py (2 files): __version__, __copyright__, __date__
-    - tests/*.py (4 files): __version__, __copyright__, __date__
+    - tests/*.py (10 files): __version__, __copyright__, __date__
     - setup.py: version variable
     - CITATION.cff: version, date-released
 """
@@ -53,6 +53,7 @@ PYTHON_FILES = [
     "jts/calibration_controllers.py",
     "jts/plotly_visualization.py",
     "jts/precision_analysis.py",
+    "jts/aruco_camera.py",
     # examples/
     "examples/hdf5_analysis_example.py",
     "examples/split_hdf5_example.py",
@@ -61,6 +62,12 @@ PYTHON_FILES = [
     "tests/test_helper.py",
     "tests/test_qualisys.py",
     "tests/test_precision_analysis.py",
+    "tests/test_aruco_camera.py",
+    "tests/test_aruco_trigger_grid.py",
+    "tests/test_export_units.py",
+    "tests/test_hdf5_nan_rows.py",
+    "tests/test_interval_transitions.py",
+    "tests/test_smoothing_gaps.py",
 ]
 
 INIT_FILE = "jts/__init__.py"
@@ -151,30 +158,41 @@ def update_init_file(
     new_year: Optional[str],
     dry_run: bool = False
 ) -> list[str]:
-    """Update or create jts/__init__.py with version info."""
+    """Update __version__ and the copyright year in jts/__init__.py.
+
+    The file is edited in place like the other modules. An earlier version
+    rewrote it from a template, and since this script also bumps its own
+    ``__version__`` lines, the template's version string went stale.
+    """
+    if not filepath.exists():
+        return [f"  ⚠ File not found: {filepath}"]
+
+    content = filepath.read_text(encoding="utf-8")
+    original = content
     changes = []
-    
-    new_copyright = f"Copyright {new_year}, Paul-Otto Müller" if new_year else "Copyright 2025, Paul-Otto Müller"
-    
-    new_content = f'''"""
-JawTrackingSystem (JTS): A customizable, low-cost, optical jaw tracking system.
 
-A modular and extensible Python package for analyzing jaw motion using motion capture data.
-"""
+    new_content, count = re.subn(
+        r'(__version__\s*=\s*["\'])([^"\']+)(["\'])',
+        rf'\g<1>{new_version}\g<3>',
+        content
+    )
+    if count > 0:
+        changes.append(f"  __version__ = \"{new_version}\"")
+        content = new_content
 
-__version__ = "1.1.1"
-__author__ = "Paul-Otto Müller"
-__copyright__ = "{new_copyright}"
-__license__ = "CC BY-NC-SA 4.0"
-'''
-    
-    changes.append(f"  __version__ = \"{new_version}\"")
-    changes.append(f"  __author__ = \"Paul-Otto Müller\"")
-    changes.append(f"  __copyright__ = \"{new_copyright}\"")
-    
-    if not dry_run:
-        filepath.write_text(new_content, encoding="utf-8")
-    
+    if new_year:
+        new_content, count = re.subn(
+            r'(__copyright__\s*=\s*["\']Copyright\s+)\d{4}',
+            rf'\g<1>{new_year}',
+            content
+        )
+        if count > 0:
+            changes.append(f"  __copyright__ year = {new_year}")
+            content = new_content
+
+    if content != original and not dry_run:
+        filepath.write_text(content, encoding="utf-8")
+
     return changes
 
 
