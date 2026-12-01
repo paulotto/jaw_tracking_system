@@ -89,7 +89,7 @@ def jaw_bodies(n_frames: int, seed: int = 0, gaps=()) -> Dict[str, Tuple[np.ndar
     hp_rot = np.tile(np.eye(3), (n_frames, 1, 1))
 
     angle = 0.2 * np.sin(2 * np.pi * t / 400.0)
-    mp_rot = R.from_euler("x", angle).as_matrix()
+    mp_rot = R.from_euler("x", angle[:, None]).as_matrix()
     mp_pos = np.column_stack([10.0 + 0 * t, 20.0 - 40.0 * angle, 70.0 + 5.0 * angle])
 
     ct_pos = np.tile([500.0, 500.0, 500.0], (n_frames, 1))

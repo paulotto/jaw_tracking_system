@@ -789,6 +789,20 @@ class JawMotionAnalysis:
             self.sub_experiment_source_frames[name] = processor.source_frames
         return trajectory
 
+    @staticmethod
+    def calibration_bodies(calib_config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+        """
+        The calibrated jaws of ``analysis.calibration`` (e.g. ``mandibular``, ``maxillary``).
+
+        The calibration block also holds settings such as ``mode`` and
+        ``online_config``. Only entries with ``rigid_bodies`` and ``points`` are
+        calibrations.
+        """
+        return {
+            name: entry for name, entry in calib_config.items()
+            if isinstance(entry, dict) and 'rigid_bodies' in entry and 'points' in entry
+        }
+
     def perform_calibration(self) -> Dict[str, np.ndarray]:
         """
         Performs calibration to determine transformations from anatomical landmarks to tracking markers.
@@ -809,7 +823,7 @@ class JawMotionAnalysis:
 
         calib_config = self.config['analysis']['calibration']
 
-        for calib_type, calib_data in calib_config.items():
+        for calib_type, calib_data in self.calibration_bodies(calib_config).items():
             self._log_step(f"Calibrating {calib_type}")
 
             # Extract calibration points
