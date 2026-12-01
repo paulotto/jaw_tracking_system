@@ -827,7 +827,7 @@ def save_transformation_to_csv(
     csv_file.parent.mkdir(parents=True, exist_ok=True)
 
     translations = np.asarray(transform_matrices[:, :3, 3], dtype=np.float64) * scale_factor
-    quaternions = rotations_to_quaternions(transform_matrices[:, :3, :3])
+    quaternions = rotations_to_quaternions(transform_matrices[:, :3, :3], continuous=True)
     with open(csv_file, "w", newline="") as f:
         f.write(f"# unit={unit}\n")
         f.write(f"# tx_{unit},ty_{unit},tz_{unit},qw,qx,qy,qz\n")
@@ -1030,7 +1030,8 @@ def _store_single_transformation(
 
     # Store rotations
     if store_as_quaternion:
-        group.create_dataset("rotations", data=rotations_to_quaternions(T_t[:, :3, :3]))
+        # One sign along the trajectory (q and -q are the same rotation).
+        group.create_dataset("rotations", data=rotations_to_quaternions(T_t[:, :3, :3], continuous=True))
     else:
         group.create_dataset("rotations", data=T_t[:, :3, :3])
 
@@ -2131,9 +2132,9 @@ def split_hdf5_by_sub_experiments(
                     "translations", data=translations, compression="gzip"
                 )
 
-                # Quaternions for storage, scalar-first like store_transformations
-                # (rows without a pose stay NaN)
-                rotations_quat = rotations_to_quaternions(rotations_mat)
+                # Quaternions for storage, scalar-first and sign-continuous like
+                # store_transformations (rows without a pose stay NaN)
+                rotations_quat = rotations_to_quaternions(rotations_mat, continuous=True)
                 grp.create_dataset("rotations", data=rotations_quat, compression="gzip")
 
                 # Save metadata
