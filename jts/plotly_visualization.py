@@ -29,8 +29,14 @@ import numpy as np
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
-import plotly.graph_objects as go
-from plotly.subplots import make_subplots
+try:
+    import plotly.graph_objects as go
+    from plotly.subplots import make_subplots
+except ImportError as exc:  # optional dependency (extra "viz")
+    raise ImportError(
+        "jts.plotly_visualization needs plotly, which the extra viz installs "
+        "(pip install \"jaw-tracking-system[viz]\")"
+    ) from exc
 
 # Import the helper module for logger setup
 from . import helper as hlp
@@ -675,9 +681,11 @@ class JawMotionVisualizer:
         # Ensure kaleido is installed for static export
         try:
             import kaleido  # type: ignore  # noqa: F401
-        except ImportError:
-            logger.error("kaleido package is required for static export. Install with: pip install kaleido")
-            raise
+        except ImportError as exc:
+            raise ImportError(
+                "Static export needs kaleido, which the extra viz installs "
+                "(pip install \"jaw-tracking-system[viz]\")"
+            ) from exc
 
         # Export based on format. Kaleido needs Chrome, which has no linux-arm64 build.
         if format not in ('pdf', 'svg', 'png', 'eps'):

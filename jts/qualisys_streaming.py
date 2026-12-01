@@ -27,8 +27,11 @@ import numpy as np
 
 try:
     import qtm_rt
-except ImportError:
-    raise ImportError("qtm_rt package required. Install with: pip install qtm-rt")
+except ImportError as exc:  # optional dependency (extra "streaming")
+    raise ImportError(
+        "jts.qualisys_streaming needs qtm-rt, which the extra streaming installs "
+        "(pip install \"jaw-tracking-system[streaming]\")"
+    ) from exc
 
 from . import helper as hlp
 from . import streaming as stm
