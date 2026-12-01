@@ -1141,6 +1141,11 @@ def _annotate_frame_dataset(ds: h5py.Dataset, key: str) -> None:
         )
     elif key == "source_frame":
         ds.attrs["note"] = "frame index in the data source, -1 for a synthetic transition frame"
+    elif key == "valid":
+        ds.attrs["note"] = (
+            "True for a row with a measured pose, False for a synthetic transition "
+            "frame or a frame without tracking"
+        )
 
 
 def derivative_time_axis(

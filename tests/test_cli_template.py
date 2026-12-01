@@ -87,6 +87,15 @@ def test_cli_runs_template_config(monkeypatch, tmp_path):
         assert g.attrs["unit"] == "m"
         np.testing.assert_array_equal(g["source_frame"][()], np.arange(start, end + 1))
         assert np.isfinite(g["translations"][()]).all()
+        assert g["valid"].attrs["note"].startswith("True for a row with a measured pose")
+        # The stored config keeps no local directories (absolute paths of the
+        # data source and the output directory are cut to their last component).
+        stored = json.loads(f.attrs["config"])
+        assert stored["data_source"]["filename"] == "data.mat"
+        assert stored["output"]["directory"] == "out"
+        for name in f:
+            assert str(tmp_path) not in f[name].attrs["metadata"]
+            assert str(tmp_path) not in f[name].attrs["config"]
 
 
 def _record_show_and_tex(monkeypatch):

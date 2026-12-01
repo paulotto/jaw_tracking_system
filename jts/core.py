@@ -1466,6 +1466,27 @@ class JawMotionAnalysis:
 
         self._log_step(f"Results saved to {output_dir}")
 
+    # Config keys whose absolute paths are reduced to the last path component
+    # in exported files (local directories, user names).
+    EXPORT_PATH_KEYS = (('data_source', 'filename'), ('output', 'directory'))
+
+    def config_for_export(self) -> Dict[str, Any]:
+        """
+        Copy of the configuration as it is stored in exported HDF5 files.
+
+        Absolute paths of ``data_source.filename`` and ``output.directory``
+        keep only their last component, so a shared file does not reveal
+        local directories. Relative paths stay as written.
+        """
+        import copy
+
+        config = copy.deepcopy(self.config)
+        for section, key in self.EXPORT_PATH_KEYS:
+            value = (config.get(section) or {}).get(key)
+            if isinstance(value, str) and Path(value).is_absolute():
+                config[section][key] = Path(value).name
+        return config
+
     def _save_hdf5_results(self, output_dir: Path) -> None:
         """
         Save results to HDF5 format.
@@ -1504,6 +1525,7 @@ class JawMotionAnalysis:
         metadata_list = []
         group_names = []
         frame_sets = []
+        stored_config = self.config_for_export()
 
         # Add raw trajectory if available
         if self.trajectories['T_model_origin_mand_landmark_t'] is not None:
@@ -1513,7 +1535,7 @@ class JawMotionAnalysis:
             if frame_rate is None:
                 raise RuntimeError("Frame rate not available. Streaming data sources do not support HDF5 export.")
             sample_rates.append(frame_rate)
-            metadata_list.append(f"Raw T_model_origin_mand_landmark_t. Config: {json.dumps(self.config)}")
+            metadata_list.append(f"Raw T_model_origin_mand_landmark_t. Config: {json.dumps(stored_config)}")
             group_names.append('T_model_origin_mand_landmark_t')
             frame_sets.append(self._export_frame_sets())
 
@@ -1529,7 +1551,7 @@ class JawMotionAnalysis:
             metadata_list.append(
                 f"Smoothed T_model_origin_mand_landmark_t. "
                 f"Window={smooth_config['window_length']}, PolyOrder={smooth_config['poly_order']}. "
-                f"Config: {json.dumps(self.config)}"
+                f"Config: {json.dumps(stored_config)}"
             )
             group_names.append('T_model_origin_mand_landmark_t_smooth')
             frame_sets.append(self._export_frame_sets())
@@ -1545,7 +1567,7 @@ class JawMotionAnalysis:
                 scale_factor=output_cfg.get('scale_factor', 1.0),
                 unit=output_cfg.get('unit', 'mm'),
                 group_names=group_names,
-                config=self.config,
+                config=stored_config,
                 mode=mode,
                 parent_group=parent_group,
                 frame_datasets=frame_sets,
