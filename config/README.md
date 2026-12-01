@@ -123,7 +123,7 @@ with a Qualisys motion capture system.
       "coordinate_transform": {           // Coordinate system registration
         "enabled": true,                  // Whether to perform coordinate transformation
         "calibration_type": "maxillary",  // Which calibration points to use for registration
-        "model_points": [                 // Model points corresponding to calibration points (in model coordinates)
+        "model_points": [                 // Model points paired in order with the calibration points (incisor, left molar, right molar; model coordinates)
           [-0.244678, -109.416, 101.356],
           [23.6189, -106.201, 73.9031],
           [-24.0445, -106.078, 74.1795]
@@ -136,7 +136,7 @@ with a Qualisys motion capture system.
         "poly_order": 3                   // Polynomial order for filter
       },
         
-      "coordinate_origin_index": 0        // Index of calibration point to use as origin
+      "coordinate_origin_index": 0        // Index of calibration point to use as origin (0 = incisor)
     },
       
     "visualization": {                    // Visualization settings

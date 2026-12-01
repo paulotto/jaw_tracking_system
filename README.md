@@ -19,7 +19,7 @@ The models for the hardware components are provided as STL files and inside a Fr
 - [Setup and Usage](#setup-and-usage)
 - [Extending the Framework](#extending-the-framework)
 - [Documentation](#documentation)
-- [Examples](#examples)
+- [Examples](#examples---working-with-the-processed-data)
 - [Directory Structure](#directory-structure)
 - [Testing](#testing)
 - [License](#license)
@@ -164,12 +164,18 @@ The system requires digitizing **six anatomical landmarks** on the teeth to defi
 
 | Landmark | Location | Purpose |
 |----------|----------|---------|
-| `mand_point_1` | Lower left canine/premolar | Define mandibular coordinate system |
-| `mand_point_2` | Lower right canine/premolar | Define mandibular coordinate system |
-| `mand_point_3` | Lower central incisor | Define mandibular coordinate system |
-| `max_point_1` | Upper left canine/premolar | Define maxillary coordinate system |
-| `max_point_2` | Upper right canine/premolar | Define maxillary coordinate system |
-| `max_point_3` | Upper central incisor | Define maxillary coordinate system |
+| `mand_point_1` | Lower central incisor (incisal edge, midline) | Mandibular coordinate system origin |
+| `mand_point_2` | Lower left first molar | Define mandibular coordinate system |
+| `mand_point_3` | Lower right first molar | Define mandibular coordinate system |
+| `max_point_1` | Upper central incisor (incisal edge, midline) | Maxillary coordinate system origin |
+| `max_point_2` | Upper left first molar | Define maxillary coordinate system |
+| `max_point_3` | Upper right first molar | Define maxillary coordinate system |
+
+Left and right are the participant's. Digitize the points in this order. The landmark
+coordinate system is placed at the point given by `coordinate_origin_index` (default `0`, the
+incisor), and the registration pairs the `model_points` with the digitized points in list order.
+The `model_points` therefore list the incisor, the left molar and the right molar as well, as in
+the [template](config/config.json).
 
 #### Digitization Process
 

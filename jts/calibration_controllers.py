@@ -1104,14 +1104,14 @@ class GuidedSequentialCalibration(stm.CalibrationController):
         # Generate anatomically meaningful instructions
         instructions = {
             'mandibular': {
-                'mand_point_1': 'Place tool on the left mandibular condyle',
-                'mand_point_2': 'Place tool on the right mandibular condyle',
-                'mand_point_3': 'Place tool on the mandibular symphysis (chin)'
+                'mand_point_1': 'Place tool on the lower central incisor (incisal edge, midline)',
+                'mand_point_2': "Place tool on the lower left first molar (participant's left)",
+                'mand_point_3': "Place tool on the lower right first molar (participant's right)"
             },
             'maxillary': {
-                'max_point_1': 'Place tool on the left maxillary tuberosity',
-                'max_point_2': 'Place tool on the right maxillary tuberosity',
-                'max_point_3': 'Place tool on the anterior nasal spine'
+                'max_point_1': 'Place tool on the upper central incisor (incisal edge, midline)',
+                'max_point_2': "Place tool on the upper left first molar (participant's left)",
+                'max_point_3': "Place tool on the upper right first molar (participant's right)"
             }
         }
 
