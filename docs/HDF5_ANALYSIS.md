@@ -126,16 +126,17 @@ if 'translational_acceleration' in raw_data['derivatives']:
     acc_magnitude = np.linalg.norm(trans_acc, axis=1)
     print(f"Max translational acceleration: {acc_magnitude.max():.3f} {raw_data['unit']}/s²")
 
-# Access rotational derivatives
+# Rotational derivatives are the quaternion rates dq/dt (1/s) and d²q/dt² (1/s²),
+# not rad/s. The body angular velocity is ω = 2·conj(q)·dq/dt.
 if 'angular_velocity' in raw_data['derivatives']:
     ang_vel = raw_data['derivatives']['angular_velocity']
     ang_vel_mag = np.linalg.norm(ang_vel, axis=1)
-    print(f"Max angular velocity: {ang_vel_mag.max():.3f} rad/s")
+    print(f"Max angular velocity: {ang_vel_mag.max():.3f} 1/s (|dq/dt|)")
 
 if 'angular_acceleration' in raw_data['derivatives']:
     ang_acc = raw_data['derivatives']['angular_acceleration']
     ang_acc_mag = np.linalg.norm(ang_acc, axis=1)
-    print(f"Max angular acceleration: {ang_acc_mag.max():.3f} rad/s²")
+    print(f"Max angular acceleration: {ang_acc_mag.max():.3f} 1/s² (|d²q/dt²|)")
 
 # Load only quaternions (don't convert to matrices)
 data_quat = hlp.load_hdf5_transformations('jaw_motion.h5', as_matrices=False)
@@ -222,8 +223,8 @@ def compare_hdf5_trajectories(filename: Union[str, Path],
   - `'rotations_rotvec'` - Rotation vector components over time
   - `'translational_velocity'` - Linear velocity (1st derivative)
   - `'translational_acceleration'` - Linear acceleration (2nd derivative)
-  - `'angular_velocity'` - Angular velocity (1st rotational derivative)
-  - `'angular_acceleration'` - Angular acceleration (2nd rotational derivative)
+  - `'angular_velocity'` - 1st rotational derivative (dq/dt, 1/s)
+  - `'angular_acceleration'` - 2nd rotational derivative (d²q/dt², 1/s²)
 - `save_path`: Optional path to save the figure
 
 **Returns:**
@@ -349,29 +350,51 @@ The jaw tracking system stores data in the following HDF5 structure:
 ```
 jaw_motion.h5
 ├── T_model_origin_mand_landmark_t/          # Raw trajectory
-│   ├── translations (N, 3)                  # Translation vectors [mm]
-│   ├── rotations (N, 4) or (N, 3, 3)       # Quaternions or rotation matrices
+│   ├── translations (N, 3)                  # Translation vectors in the output unit
+│   ├── rotations (N, 4) or (N, 3, 3)        # Quaternions or rotation matrices
+│   ├── source_frame (N,)                    # Frame index in the data source, -1 = synthetic
+│   ├── valid (N,)                           # True where a measured pose exists
+│   ├── t_master_us (N,)                     # Acquisition time in µs (camera source only)
 │   ├── translational_derivative_order_1     # Velocity (if requested)
 │   ├── translational_derivative_order_2     # Acceleration (if requested)
-│   ├── rotational_derivative_order_1        # Angular velocity (if requested)
-│   └── rotational_derivative_order_2        # Angular acceleration (if requested)
+│   ├── rotational_derivative_order_1        # Rate of the rotation components (if requested)
+│   └── rotational_derivative_order_2        # Second rate (if requested)
 │
 └── T_model_origin_mand_landmark_t_smooth/   # Smoothed trajectory (if enabled)
     ├── translations (N, 3)
     ├── rotations (N, 4) or (N, 3, 3)
+    ├── source_frame, valid, t_master_us     # Same rows as the raw trajectory
     ├── ... (derivatives if requested)
 ```
+
+With `output.hdf5_append_group` set, the same groups are written below that group of
+`data_source.filename` (for example `/jts/T_model_origin_mand_landmark_t/`).
 
 **Group Attributes:**
 - `metadata`: JSON string with configuration and processing parameters
 - `sample_rate`: Sample rate in Hz (e.g., 200.0)
 - `unit`: Unit of translations (e.g., 'mm', 'm')
+- `derivative_time_basis`: `"t_master_us"` when the derivatives use the per-row time, else `"sample_rate"`
 
 **Dataset Information:**
-- `translations`: (N, 3) array of translation vectors
+- `translations`: (N, 3) array of translation vectors, multiplied by `output.scale_factor`
 - `rotations`: (N, 4) quaternions [w, x, y, z] or (N, 3, 3) rotation matrices
-- `translational_derivative_order_k`: (N, 3) kth derivative of translation
-- `rotational_derivative_order_k`: (N, 4) or (N, 3, 3) kth derivative of rotation
+- `source_frame`: (N,) frame index of each row in the data source. Rows of an interval
+  transition, which are interpolated and not measured, have `-1`.
+- `valid`: (N,) `True` where the row is a measured pose. Transition rows and frames without
+  tracking are `False`.
+- `t_master_us`: (N,) acquisition time of the source frame in microseconds, NaN for transition
+  rows. Only written for data sources with per-frame timestamps (the ArUco camera source, see
+  [ARUCO_CAMERA.md](ARUCO_CAMERA.md)).
+- `translational_derivative_order_k`: (N, 3) kth time derivative of the stored translations in
+  the stored unit per second (attribute `unit`, e.g. `m/s` and `m/s^2`)
+- `rotational_derivative_order_k`: (N, 4) or (N, 3, 3) kth time derivative of the stored
+  rotation components per second (attribute `unit`, `1/s` and `1/s^2`). For quaternions this
+  is dq/dt and not an angular velocity in rad/s. The body angular velocity is
+  ω = 2·conj(q)·dq/dt.
+
+Frames without a pose (lost tracking) are stored as NaN rows. `load_hdf5_transformations()`
+returns NaN matrices for them.
 
 ---
 
@@ -440,7 +463,7 @@ python examples/hdf5_analysis_example.py output/jaw_motion.h5
    if 'angular_velocity' in group_data['derivatives']:
        ang_vel = group_data['derivatives']['angular_velocity']
        ang_vel_mag = np.linalg.norm(ang_vel, axis=1)
-       print(f"Max angular velocity: {ang_vel_mag.max():.3f} rad/s")
+       print(f"Max angular velocity: {ang_vel_mag.max():.3f} 1/s (|dq/dt|)")
    ```
 
 6. **Time Synchronization**: The sample rate is stored in the HDF5 file, allowing you to convert frame indices to timestamps:

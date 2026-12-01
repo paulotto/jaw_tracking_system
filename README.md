@@ -297,7 +297,7 @@ derivatives = data['T_model_origin_mand_landmark_t']['derivatives']
 
 # Access derivatives with convenient aliases
 trans_vel = derivatives['translational_velocity']      # m/s
-ang_vel = derivatives['angular_velocity']              # rad/s
+ang_vel = derivatives['angular_velocity']              # dq/dt in 1/s, not rad/s
 
 # Visualize trajectory in 3D
 hlp.visualize_hdf5_trajectory('jaw_motion.h5', frame_step=50)

@@ -12,7 +12,7 @@ with a Qualisys motion capture system.
 ```json
 {
   "data_source": {                        // Source and mode of motion capture data
-    "type": "qualisys",                   // Type of system, e.g., "qualisys" or future types
+    "type": "qualisys",                   // Type of system: "qualisys" or "aruco_camera" (docs/ARUCO_CAMERA.md)
     "mode": "offline",                    // "offline" (file-based) or "streaming" (real-time)
     "filename": "path/data.mat",          // Path to data file (required for "offline" mode)
       
@@ -93,7 +93,7 @@ with a Qualisys motion capture system.
     },
       
     "experiment": {                       // Main experiment configuration
-      "frame_interval": [15300, 27000],   // Frame interval for the main experiment
+      "frame_interval": [15300, 27000],   // Frame interval for the main experiment (both ends included)
       "use_sub_experiments": false,       // Whether to use sub-experiments
       "combine_sub_experiments": ["open_close", "chewing"], // Names of sub-experiments to combine
         
@@ -111,7 +111,7 @@ with a Qualisys motion capture system.
         
       "interpolation": {                  // Settings for connecting frame intervals
         "method": "cubic",                // Interpolation method: "linear", "cubic", "slerp", "hermite", "none"
-        "transition_frames": 10,          // Number of frames for smooth transitions
+        "transition_frames": 10,          // Maximum number of interpolated frames between two intervals
         "connect_intervals": true         // Whether to connect intervals with interpolation
       },
         
@@ -187,7 +187,8 @@ with a Qualisys motion capture system.
     "save_plots": false,                  // Save plots as images
     "save_tikz": false,                   // Save plots as TikZ (for LaTeX)
     "csv_filename": "jaw_motion",         // Base name for CSV output
-    "hdf5_filename": "jaw_motion.h5",     // Name for HDF5 output file
+    "hdf5_filename": "jaw_motion.h5",     // Name for HDF5 output file (sidecar mode)
+    "hdf5_append_group": null,            // If set (e.g. "jts"), append into data_source.filename under that group instead of a new file
     "store_quaternions": true,            // Store rotations as quaternions in HDF5
     "derivative_order": 2,                // Maximum derivative order to compute and store
     "scale_factor": 0.001,                // Scale factor for output units (e.g., mm to m)
@@ -195,3 +196,19 @@ with a Qualisys motion capture system.
   }
 }
 ```
+
+## Notes
+
+- **Frame intervals** are `[start, end]` with both ends included, so `[2100, 2600]` covers 501
+  frames. This holds for every interval in the configuration (calibration points, experiment,
+  sub-experiments) and for the HDF5 tools.
+- **Connected intervals.** With `connect_intervals` set, JTS keeps every measured frame of each
+  interval and inserts interpolated frames only for the frames missing between two intervals,
+  at most `transition_frames` of them. If a pose is missing at the edge of an interval, the
+  transition starts or ends at the nearest frame with a pose. The exported `source_frame` is
+  `-1` for the interpolated rows.
+- **Output units.** `scale_factor` and `unit` apply to the HDF5 translations, the derivatives
+  (in `unit` per second) and the CSV file alike.
+- **Other data sources.** For ArUco camera tracking recorded with
+  [JTS-MM](https://github.com/paulotto/jts-mm), set `"type": "aruco_camera"` and see
+  [ARUCO_CAMERA.md](../docs/ARUCO_CAMERA.md).
