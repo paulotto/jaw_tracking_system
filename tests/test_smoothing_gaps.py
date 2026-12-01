@@ -71,3 +71,87 @@ def test_long_gap_free_trajectory_uses_the_full_window():
     out = TransformationFilter(window_length=11, poly_order=3)(T)
     ref = savgol_filter(T[:, 0, 3], 11, 3, mode="interp")
     np.testing.assert_array_equal(out[:, 0, 3], ref)
+
+
+# --------------------------------------------------------------------------- #
+# Rotation angles that pass 180 degrees
+# --------------------------------------------------------------------------- #
+def _poses(rotvecs):
+    from scipy.spatial.transform import Rotation as R
+
+    T = np.tile(np.eye(4), (len(rotvecs), 1, 1))
+    T[:, :3, :3] = R.from_rotvec(rotvecs).as_matrix()
+    return T
+
+
+def _angle_deg(T_a, T_b):
+    from scipy.spatial.transform import Rotation as R
+
+    ok = np.isfinite(T_a[:, 0, 0]) & np.isfinite(T_b[:, 0, 0])
+    rel = R.from_matrix(T_a[ok, :3, :3]).inv() * R.from_matrix(T_b[ok, :3, :3])
+    return np.degrees(rel.magnitude())
+
+
+def _sweep_through_180(n=200):
+    """170 to 190 degrees about a tilted axis, 0.1 degree per frame, with jitter."""
+    axis = np.array([0.2, -0.3, 1.0]) / np.linalg.norm([0.2, -0.3, 1.0])
+    angle = np.radians(170 + 20 * np.arange(n) / n)
+    angle += np.radians(0.02) * np.random.default_rng(4).standard_normal(n)
+    return _poses(angle[:, None] * axis)
+
+
+def test_smoothing_across_the_rotation_vector_wrap():
+    """The rotation vector of an angle passing 180 degrees flips, the smoothing must not."""
+    T = _sweep_through_180()
+    T[90:93] = np.nan  # a gap right at the wrap
+    smoothed = TransformationFilter(11, 3)(T)
+    assert np.isnan(smoothed[90:93]).all()
+    assert _angle_deg(T, smoothed).max() < 0.1
+
+
+def _old_filter(T, window, order):
+    """TransformationFilter of JTS 1.1.1 on a gap-free trajectory (rotation vectors of as_rotvec)."""
+    from scipy.signal import savgol_filter
+    from scipy.spatial.transform import Rotation as R
+
+    out = np.zeros_like(T)
+    out[:, :3, 3] = savgol_filter(T[:, :3, 3], window, order, axis=0, mode="interp")
+    rv = R.from_matrix(T[:, :3, :3]).as_rotvec()
+    out[:, :3, :3] = R.from_rotvec(savgol_filter(rv, window, order, axis=0, mode="interp")).as_matrix()
+    out[:, 3, 3] = 1.0
+    return out
+
+
+def test_smoothing_away_from_180_degrees_is_unchanged():
+    """Gap-free poses whose angle stays below 180 degrees give the result of 1.1.1."""
+    rng = np.random.default_rng(7)
+    n = 500
+    t = np.arange(n) / 100.0
+    rv = np.c_[0.4 * np.sin(2 * t), 1.2 + 0.6 * np.cos(t), -0.8 + 0.3 * np.sin(3 * t)]
+    rv += 0.01 * rng.standard_normal((n, 3))  # angles of 70 to 150 degrees
+    T = _poses(rv)
+    T[:, :3, 3] = rng.standard_normal((n, 3)).cumsum(axis=0)
+    assert np.degrees(np.linalg.norm(rv, axis=1)).max() < 160
+    np.testing.assert_allclose(TransformationFilter(11, 3)(T), _old_filter(T, 11, 3),
+                               rtol=0, atol=1e-12)
+
+
+def test_continuous_rotation_vectors():
+    from scipy.spatial.transform import Rotation as R
+
+    from jts.helper import continuous_rotation_vectors
+
+    # Two full turns about z, a NaN row in between
+    angle = np.linspace(0, 4 * np.pi, 400)
+    rv = np.c_[0 * angle, 0 * angle, angle]
+    rot = R.from_rotvec(rv).as_matrix()
+    rot[300] = np.nan
+    out = continuous_rotation_vectors(rot)
+    assert np.isnan(out[300]).all()
+    np.testing.assert_allclose(out[:300], rv[:300], atol=1e-9)
+    # A run after a NaN row starts with the vector of as_rotvec, then stays continuous
+    np.testing.assert_allclose(out[301], R.from_matrix(rot[301]).as_rotvec())
+    assert np.abs(np.diff(out[301:, 2])).max() < 2 * (angle[1] - angle[0])
+    # Same rotations as the input
+    ok = np.isfinite(out[:, 0])
+    assert (R.from_rotvec(out[ok]).inv() * R.from_matrix(rot[ok])).magnitude().max() < 1e-9

@@ -58,12 +58,10 @@ def _pose_rows(transformations: np.ndarray) -> np.ndarray:
 
 
 def _rotation_vectors(transformations: np.ndarray) -> np.ndarray:
-    """``(N, 3)`` rotation vectors, NaN for rows without a pose."""
-    rotvecs = np.full((len(transformations), 3), np.nan)
-    ok = _pose_rows(transformations)
-    if np.any(ok):
-        rotvecs[ok] = R.from_matrix(transformations[ok, :3, :3]).as_rotvec()
-    return rotvecs
+    """``(N, 3)`` rotation vectors unwrapped at 180 degrees, NaN for rows without a pose."""
+    rotations = np.array(transformations[:, :3, :3], dtype=np.float64)
+    rotations[~_pose_rows(transformations)] = np.nan
+    return hlp.continuous_rotation_vectors(rotations)
 
 
 def _welch_by_runs(x: np.ndarray, sample_rate: float, nperseg: int) -> Tuple[np.ndarray, np.ndarray]:
@@ -1102,8 +1100,9 @@ class JawMotionPrecisionAnalyzer:
         translations = transformations[:, :3, 3]
         rotations = transformations[:, :3, :3]
 
-        # Convert rotations to axis-angle for filtering
-        rotvecs = np.array([R.from_matrix(rot).as_rotvec() for rot in rotations])
+        # Rotations as rotation vectors for filtering, unwrapped at 180 degrees
+        # so that a rotation angle passing 180 degrees does not flip them
+        rotvecs = hlp.continuous_rotation_vectors(rotations)
 
         # Apply zero-phase filter to translations
         filtered_translations = np.zeros_like(translations)

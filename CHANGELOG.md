@@ -90,7 +90,7 @@ following outputs and behaviors change.
   sub-experiment trajectories themselves are not exported. In `jts.helper` the new functions
   are `rotations_to_quaternions()`, `quaternions_to_rotations()`, `derivative_time_axis()`,
   `find_trajectory_groups()`, `is_trajectory_group()`, `is_legacy_split_group()`,
-  `check_frame_dataset_name()` and `enable_tex_font()`. `JawMotionAnalysis.config_for_export()`
+  `check_frame_dataset_name()`, `continuous_rotation_vectors()` and `enable_tex_font()`. `JawMotionAnalysis.config_for_export()`
   gives the configuration as it is stored in the export, and `JawMotionAnalysis.show_plots`
   reads `visualization.show_plots`. `load_hdf5_transformations()` also returns
   `derivative_units`, the unit of each derivative. New keyword arguments are `mode`,
@@ -126,7 +126,8 @@ following outputs and behaviors change.
   first few frame indices instead of the full list.
 - **`TransformationFilter`** smooths each run of finite poses separately and keeps tracking gaps
   NaN. Runs shorter than the window use the largest odd window that fits, or stay unfiltered.
-  Gap-free input gives the same result as before.
+  Gap-free input gives the same result as before, unless the rotation angle passes 180 degrees
+  (see Fixed).
 - **Derivatives with tracking gaps** are computed over each run of rows with a pose, with
   one-sided differences at its ends. A frame without a pose is NaN in the derivatives, its
   neighbors are not. A run of a single row has no derivative.
@@ -198,6 +199,14 @@ following outputs and behaviors change.
   panels labelled X, Y and Z and left out dq_z/dt (also in 1.1.1). The rotational derivatives
   now get one panel per stored component, labelled dq_w/dt to dq_z/dt for quaternions and
   dR_11/dt to dR_33/dt for rotation matrices.
+- `TransformationFilter` and the low-pass filter of the precision analysis smoothed the rotation
+  vectors of `as_rotvec`, which flip to the opposite direction when the rotation angle passes 180
+  degrees (also in 1.1.1). Near such a passage the smoothed rotations could be off by more than
+  100 degrees, also in the smoothed export and the CSV, and the precision analysis reported rotation
+  errors of that size. Both filters now unwrap the rotation vectors first
+  (`continuous_rotation_vectors()`). Rotations whose angle stays below 180 degrees give the same
+  result as before. The angle of `T_model_origin_mand_landmark_t` depends on how the landmark
+  frame lies in the model frame, so real data can reach 180 degrees.
 - `TransformationFilter` raised for a trajectory without gaps that was shorter than the window.
   It now smooths it like a short run between gaps.
 - `split_hdf5_by_sub_experiments()` failed for an export with `sample_rate` 0 (a camera source

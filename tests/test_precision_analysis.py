@@ -375,3 +375,51 @@ def test_runs_too_short_for_the_filter_are_left_out():
     T[[100, 110]] = np.nan  # frames 101..109 form a run too short for the filter
     metrics = JawMotionPrecisionAnalyzer(5.0).analyze_precision(T, 100.0)
     assert np.isfinite(metrics.rms_translation)
+
+
+def _poses_about_axis(angle_rad, axis=(0.2, -0.3, 1.0)):
+    from scipy.spatial.transform import Rotation as R
+
+    axis = np.asarray(axis) / np.linalg.norm(axis)
+    T = np.tile(np.eye(4), (len(angle_rad), 1, 1))
+    T[:, :3, :3] = R.from_rotvec(np.asarray(angle_rad)[:, None] * axis).as_matrix()
+    return T
+
+
+def test_precision_filter_across_the_rotation_vector_wrap():
+    """A rotation angle passing 180 degrees (170 to 190) is filtered without a flip."""
+    n, rate = 2000, 100.0
+    rng = np.random.default_rng(5)
+    angle = np.radians(170 + 20 * np.arange(n) / n) + np.radians(0.01) * rng.standard_normal(n)
+    T = _poses_about_axis(angle)
+    analyzer = JawMotionPrecisionAnalyzer(cutoff_frequency=5.0)
+    filtered = analyzer.filter_transformations(T, sample_rate=rate)
+    from scipy.spatial.transform import Rotation as R
+    err = np.degrees((R.from_matrix(T[:, :3, :3]).inv() * R.from_matrix(filtered[:, :3, :3])).magnitude())
+    assert err.max() < 0.1
+    metrics = analyzer.analyze_precision(T, sample_rate=rate)
+    assert metrics.max_rotation_error < 0.1
+
+
+def test_precision_filter_away_from_180_degrees_is_unchanged():
+    """Below 180 degrees the filter gives the result of JTS 1.1.1 (as_rotvec components)."""
+    from scipy import signal
+    from scipy.spatial.transform import Rotation as R
+
+    n, rate = 1500, 100.0
+    rng = np.random.default_rng(6)
+    t = np.arange(n) / rate
+    rv = np.c_[0.4 * np.sin(2 * t), 1.2 + 0.6 * np.cos(t), -0.8 + 0.3 * np.sin(3 * t)]
+    rv += 0.01 * rng.standard_normal((n, 3))
+    T = np.tile(np.eye(4), (n, 1, 1))
+    T[:, :3, :3] = R.from_rotvec(rv).as_matrix()
+    T[:, :3, 3] = rng.standard_normal((n, 3)).cumsum(axis=0)
+    analyzer = JawMotionPrecisionAnalyzer(cutoff_frequency=5.0)
+    b, a = analyzer.design_lowpass_filter(rate)
+    old = np.zeros_like(T)
+    old[:, :3, 3] = signal.filtfilt(b, a, T[:, :3, 3], axis=0)
+    old_rv = signal.filtfilt(b, a, np.array([R.from_matrix(m).as_rotvec() for m in T[:, :3, :3]]), axis=0)
+    old[:, :3, :3] = np.array([R.from_rotvec(v).as_matrix() for v in old_rv])
+    old[:, 3, 3] = 1.0
+    np.testing.assert_allclose(analyzer.filter_transformations(T, sample_rate=rate), old,
+                               rtol=0, atol=1e-12)

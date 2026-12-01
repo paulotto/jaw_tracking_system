@@ -294,6 +294,54 @@ def interval_to_string(interval: Tuple[int, int]) -> str:
 # Filtering utilities
 
 
+def continuous_rotation_vectors(rotations: np.ndarray) -> np.ndarray:
+    """
+    Rotation vectors of ``(N, 3, 3)`` rotations without jumps at 180 degrees.
+
+    ``Rotation.as_rotvec`` returns angles in ``[0, pi]``. When the rotation
+    angle passes 180 degrees, the vector flips to the opposite direction, and
+    a filter on its components smears across the flip. Here each vector ``r``
+    is replaced by the equivalent vector ``r + 2 pi k r / |r|`` (the same
+    rotation) that lies closest to its predecessor. Up to the first step of
+    more than pi between neighbors the vectors are those of ``as_rotvec``, so
+    a sequence that does not pass 180 degrees is returned unchanged. Rows
+    without a rotation (NaN) stay NaN and end a run, and each run starts with
+    the vector of ``as_rotvec``.
+
+    Args:
+        rotations: ``(N, 3, 3)`` rotation matrices
+
+    Returns:
+        ``(N, 3)`` rotation vectors in radians
+    """
+    rotations = np.asarray(rotations, dtype=np.float64)
+    out = np.full((len(rotations), 3), np.nan)
+    ok = np.isfinite(rotations.reshape(len(rotations), -1)).all(axis=1)
+    if not ok.any():
+        return out
+    out[ok] = R.from_matrix(rotations[ok]).as_rotvec()
+    edges = np.flatnonzero(np.diff(np.r_[0, ok.astype(np.int8), 0]))
+    for a, b in zip(edges[::2], edges[1::2]):
+        run = out[a:b]  # view, unwrapped in place
+        jumps = np.linalg.norm(np.diff(run, axis=0), axis=1) > np.pi
+        if not jumps.any():
+            continue
+        for i in range(int(np.argmax(jumps)) + 1, len(run)):
+            prev = run[i - 1]
+            angle = float(np.linalg.norm(run[i]))
+            if angle < 1e-12:
+                # Identity, after whole turns the multiple of 2 pi along the previous axis
+                turns = np.round(np.linalg.norm(prev) / (2 * np.pi))
+                if turns:
+                    run[i] = prev / np.linalg.norm(prev) * 2 * np.pi * turns
+                continue
+            axis = run[i] / angle
+            k = np.round((float(prev @ axis) - angle) / (2 * np.pi))
+            if k:
+                run[i] = run[i] + 2 * np.pi * k * axis
+    return out
+
+
 class TransformationFilter:
     """
     Filter for smoothing transformation trajectories.
@@ -302,7 +350,10 @@ class TransformationFilter:
     The filter applies separately to translation components.
     A rotations vector representation is used for smoothing rotations,
     which better preserves the geometry of rotations compared to
-    directly smoothing matrix or quaternion components.
+    directly smoothing matrix or quaternion components. The rotation
+    vectors are unwrapped at 180 degrees (see
+    :func:`continuous_rotation_vectors`), so rotations whose angle passes
+    180 degrees are smoothed without a jump.
     """
 
     def __init__(self, window_length: int = 11, poly_order: int = 3) -> None:
@@ -429,8 +480,8 @@ class TransformationFilter:
         Returns:
             Smoothed rotations of shape (N, 3, 3)
         """
-        # Convert to rotation vectors
-        rotvecs = R.from_matrix(rotations).as_rotvec()
+        # Rotation vectors without the flip at 180 degrees
+        rotvecs = continuous_rotation_vectors(rotations)
 
         # Smooth rotation vector components
         smoothed_rotvecs = np.zeros_like(rotvecs)
