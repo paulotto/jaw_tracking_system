@@ -414,7 +414,8 @@ With `output.hdf5_append_group` set, the same groups are written below that grou
 `session.h5`). The functions above find them there, and `load_hdf5_transformations()` returns
 them under the key `jts/T_model_origin_mand_landmark_t`. A later run replaces the whole group
 that JTS wrote before, so no group of an earlier run (for example a smoothed trajectory that is
-no longer computed) is left behind. The other groups of the session stay untouched.
+no longer computed) is left behind. The other groups of the session stay untouched. JTS sets
+the root attributes `jts_analysis_date` and `jts_version` of the session.
 
 The stored configuration (`config` attributes, `metadata`) keeps only the last component of an
 absolute `data_source.filename` or `output.directory`, so a shared file does not reveal local

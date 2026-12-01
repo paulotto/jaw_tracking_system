@@ -36,7 +36,8 @@ Frame intervals in the configuration are frame indices of the loaded data, both 
 
 To store the kinematics inside the source file instead of a separate `jaw_motion.h5`, set
 `output.hdf5_append_group` (for example `"jts"`). The trajectory groups are then written to
-`/jts/` of `data_source.filename`, and the other groups of the file stay as they are. The
+`/jts/` of `data_source.filename`, and the other groups of the file stay as they are. JTS
+also sets the root attributes `jts_analysis_date` and `jts_version` of the file. The
 raw trajectory is then `jts/T_model_origin_mand_landmark_t` of the session. The HDF5 tools of
 JTS find the groups under `/jts` by themselves and skip the other groups of the session.
 

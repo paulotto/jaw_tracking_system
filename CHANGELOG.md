@@ -36,7 +36,14 @@ following outputs and behaviors change.
   are the same rotation.
 - **CSV files** now use `output.scale_factor` and `output.unit` like the HDF5 file and start
   with two `#` header lines. `np.loadtxt` and `load_csv_to_transformations()` skip them. With
-  pandas, pass `comment="#"`.
+  pandas, pass `comment="#", header=None` (with `comment="#"` alone, pandas takes the first data
+  row as the header).
+- **Split intervals are source frame numbers.** For exports of 1.2.0,
+  `split_hdf5_by_sub_experiments()` selects rows through `source_frame`, so the intervals are
+  frame numbers of the recording, as in the config. Scripts that passed row numbers, as the
+  examples of 1.1.1 did (for example `{'first_half': [0, 100]}`), must add the start frame of the
+  experiment interval. Otherwise they select other rows or none. `frame_offset` only applies to
+  files without `source_frame`.
 - **Connected intervals** (sub-experiments with `connect_intervals`) contain one more row per
   junction, and the interpolated rows differ slightly (see Changed).
 - **Inclusive interval ends in the library.** `get_rigid_body_transform()` and
@@ -78,10 +85,14 @@ following outputs and behaviors change.
   (for example `/jts` of a `session.h5`) instead of a separate `jaw_motion.h5`. It needs an
   HDF5 data source. A `.mat` source is rejected before the analysis starts. A later run
   replaces the whole group that JTS wrote before, so no group of an earlier run is left behind.
+  The other groups of the file are not changed. JTS sets the root attributes
+  `jts_analysis_date` and `jts_version` of the file.
 - **Unit attributes** on the derivative datasets (`unit`, e.g. `m/s`, `m/s^2`, `1/s`) and the
   group attribute `derivative_time_basis`.
-- **API additions.** `MotionCaptureData.frame_times_us()` (hook for data sources with
-  timestamps), `JawMotionAnalysis.frame_times_us()`, `JawMotionAnalysis.source_frames`,
+- **API additions.** `jts.aruco_camera.ArucoCameraData` (reads a camera tracking file) and
+  `ArucoCameraMotionCaptureData` (the data source), `MotionCaptureData.frame_times_us()` (hook
+  for data sources with timestamps), `JawMotionAnalysis.frame_times_us()`,
+  `JawMotionAnalysis.source_frames`,
   `JawMotionAnalysis.frame_datasets` (extra per-row datasets to export, the names
   `source_frame`, `valid`, `t_master_us` and the trajectory dataset names are reserved),
   `JawMotionAnalysis.calibration_bodies()` and `MultiIntervalProcessor.source_frames`.
@@ -90,11 +101,14 @@ following outputs and behaviors change.
   sub-experiment trajectories themselves are not exported. In `jts.helper` the new functions
   are `rotations_to_quaternions()`, `quaternions_to_rotations()`, `derivative_time_axis()`,
   `find_trajectory_groups()`, `is_trajectory_group()`, `is_legacy_split_group()`,
-  `check_frame_dataset_name()`, `continuous_rotation_vectors()` and `enable_tex_font()`. `JawMotionAnalysis.config_for_export()`
+  `check_frame_dataset_name()`, `continuous_rotation_vectors()` and `enable_tex_font()`, and the
+  constants `TEX_FONT_RC_PARAMS` (the matplotlib settings of `enable_tex_font()`) and
+  `ROTATIONAL_DERIVATIVE_NOTE` (the `note` attribute of the quaternion rates). `JawMotionAnalysis.config_for_export()`
   gives the configuration as it is stored in the export, and `JawMotionAnalysis.show_plots`
   reads `visualization.show_plots`. `load_hdf5_transformations()` also returns
   `derivative_units`, the unit of each derivative. New keyword arguments are `mode`,
-  `parent_group` and `frame_datasets` of `store_transformations()`, `time_s` and `scale_factor`
+  `parent_group` and `frame_datasets` of `store_transformations()`, `continuous` of
+  `rotations_to_quaternions()` (one sign along the trajectory), `time_s` and `scale_factor`
   of `compute_derivatives()`, `scale_factor` and `unit` of `save_transformation_to_csv()`, and
   `show` of `QualysisDataPlotUtils.visualize_qualysis_data()`.
 - **Static figure export without Chrome.** `JawMotionVisualizer.export_for_latex()` writes PDF,
@@ -174,9 +188,10 @@ following outputs and behaviors change.
   `download_url` of the release tag, a Changelog link, and an sdist with the changelog, citation
   file, docs, examples and scripts. The README links, also those within the README, point to
   the release tag on GitHub, so they work on PyPI.
-- **Release workflow.** The publishing workflow runs only for `v*` tags, checks that the tag
-  matches the version in `setup.py` and runs the tests against the built wheel before
-  publishing. A second workflow (`tests.yml`) builds and tests the wheel on every branch push
+- **Release workflow.** The publishing workflow runs only for `v*` tags with a read-only token
+  (only the publish job may request an id token), checks that the tag matches the version in
+  `setup.py`, checks the package metadata with `twine check --strict` and runs the tests against
+  the built wheel before publishing. A second workflow (`tests.yml`) builds and tests the wheel on every branch push
   and pull request, on Python 3.10 to 3.13 and with the lowest supported versions, and
   publishes nothing.
 
