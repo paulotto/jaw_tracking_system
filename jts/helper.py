@@ -335,12 +335,11 @@ class TransformationFilter:
             raise ValueError("Input must have shape (N, 4, 4)")
 
         ok = np.isfinite(transformations).reshape(len(transformations), -1).all(axis=1)
-        if ok.all():
-            return self._smooth_block(transformations, self.window_length)
 
-        # Lost tracking: smooth each run of finite poses on its own and keep
-        # the holes NaN (the filter must not smear across them). Runs shorter
-        # than the window use the largest odd window that fits, or stay raw.
+        # Smooth each run of finite poses on its own and keep the holes of lost
+        # tracking NaN (the filter must not smear across them). Runs shorter
+        # than the window, also a short gap-free trajectory, use the largest
+        # odd window that fits, or stay raw.
         smoothed = np.full(transformations.shape, np.nan)
         edges = np.flatnonzero(np.diff(np.r_[0, ok.astype(np.int8), 0]))
         for a, b in zip(edges[::2], edges[1::2]):
