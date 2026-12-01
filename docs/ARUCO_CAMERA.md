@@ -143,7 +143,8 @@ and standalone files keep one frame per row.
 
 The datasets `/optical/pose_*` and `/optical/t_master_us` hold one row per processed frame and
 have the same length. If they differ, a warning lists their lengths and every body keeps the
-rows that all of them have.
+rows that all of them have. The bodies and `timestamps/t_master_us` of a standalone file are
+handled the same way.
 
 ---
 

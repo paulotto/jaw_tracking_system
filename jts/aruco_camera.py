@@ -201,18 +201,45 @@ class ArucoCameraData:
         ordered = [b for b in DEFAULT_BODIES if b in bodies_grp]
         ordered += [b for b in bodies_grp.keys() if b not in ordered]
 
-        n_frames_seen = []
-        for body in ordered:
-            bg = bodies_grp[body]
-            positions, rotations = self._extract_pose_arrays(body, bg)
-            n_frames_seen.append(positions.shape[0])
+        poses = {body: self._extract_pose_arrays(body, bodies_grp[body]) for body in ordered}
 
-            rb = qtm.RigidBody(name=body, positions=positions, rotations=rotations)
-            self.rigid_bodies[body] = rb
+        # Bodies and timestamps hold one row per frame. If they differ in
+        # length, every one keeps the rows that all of them have (as for the
+        # /optical layout).
+        lengths: Dict[str, int] = {}
+        for body, (positions, rotations) in poses.items():
+            if positions.shape[0] == rotations.shape[0]:
+                lengths[body] = positions.shape[0]
+            else:
+                lengths[f"{body} positions"] = positions.shape[0]
+                lengths[f"{body} rotations"] = rotations.shape[0]
+        t_master = self.timestamps.get("t_master_us")
+        if t_master is not None:
+            lengths["timestamps/t_master_us"] = len(t_master)
+        n_rows = min(lengths.values(), default=0)
+        if len(set(lengths.values())) > 1:
+            listed = ", ".join(f"{name} {n}" for name, n in lengths.items())
+            logger.warning(
+                f"bodies/ and timestamps/ differ in length ({listed}). Every body keeps the "
+                f"first {n_rows} rows, which all of them have."
+            )
+            for key in ("t_master_us", "frame_idx"):
+                if key in self.timestamps:
+                    self.timestamps[key] = self.timestamps[key][:n_rows]
+            if "t_cam_ns" in self.timestamps:
+                self.timestamps["t_cam_ns"] = {
+                    cam: stamps[:n_rows] for cam, stamps in self.timestamps["t_cam_ns"].items()
+                }
+
+        for body, (positions, rotations) in poses.items():
+            positions, rotations = positions[:n_rows], rotations[:n_rows]
+            self.rigid_bodies[body] = qtm.RigidBody(
+                name=body, positions=positions, rotations=rotations
+            )
             logger.debug(f"Loaded body '{body}' with {positions.shape[0]} frames")
 
-        if n_frames_seen:
-            self._reconcile_frame_count(max(n_frames_seen))
+        if poses:
+            self._reconcile_frame_count(n_rows)
 
     def _parse_optical(self, f: h5py.File) -> None:
         """Convert multimodal ``/optical/pose_*`` datasets into RigidBodies.

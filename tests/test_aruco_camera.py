@@ -394,3 +394,29 @@ def test_save_hdf5_results_appends_when_configured(tmp_path, monkeypatch):
         assert "jts" in f
         assert "T_model_origin_mand_landmark_t" in f["jts"]
     assert not (tmp_path / "jaw_motion.h5").exists()
+
+
+def test_standalone_bodies_of_different_length(tmp_path, caplog):
+    """bodies/ of different length (and a longer t_master_us): common rows with a warning."""
+    import logging
+
+    p = tmp_path / "rec.h5"
+    with h5py.File(p, "w") as f:
+        m = f.create_group("meta")
+        m.attrs["schema_version"] = "1.0"
+        m.attrs["frame_rate_hz"] = 100.0
+        f.create_group("timestamps").create_dataset("t_master_us", data=np.arange(20) * 1e4)
+        b = f.create_group("bodies")
+        for name, n in (("HP", 20), ("MP", 18), ("CT", 20)):
+            g = b.create_group(name)
+            g.create_dataset("position_mm", data=np.zeros((n, 3)))
+            g.create_dataset("rotation_matrix", data=np.tile(np.eye(3), (n, 1, 1)))
+    mc = acam.ArucoCameraMotionCaptureData({"type": "aruco_camera"})
+    with caplog.at_level(logging.WARNING):
+        mc.load_data(str(p))
+    assert "MP 18" in caplog.text and "timestamps/t_master_us 20" in caplog.text
+    assert mc.total_frames == 18
+    assert all(rb.positions.shape[0] == 18 for rb in mc.rigid_bodies.values())
+    assert len(mc.compute_relative_transform("HP", "MP")) == 18
+    assert np.isfinite(mc.frame_times_us(np.arange(18))).all()
+    assert len(mc.aruco_data.timestamps["t_master_us"]) == 18

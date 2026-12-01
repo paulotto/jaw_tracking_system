@@ -146,8 +146,9 @@ following outputs and behaviors change.
 - **Precision analysis with tracking gaps.** The low-pass filter, the residuals, the metrics and
   the Welch spectra use each run of frames with a pose. Runs too short for the filter are left
   out with a warning, and data without any run long enough raises a `ValueError` that says so.
-- **Camera source.** If the `/optical` pose datasets and `t_master_us` differ in length, a
-  warning lists them and every body keeps the rows that all of them have. Without trigger
+- **Camera source.** If the `/optical` pose datasets and `t_master_us` (or the bodies and
+  `timestamps/t_master_us` of a standalone file) differ in length, a warning lists them and
+  every body keeps the rows that all of them have. Without trigger
   times and ids, the trigger period is fitted to the row times by least squares, also when a
   nominal rate is given. Single rows that arrive early or late, frequent two-period steps, stamps
   rounded to whole microseconds and a nominal rate slightly off the real one no longer move rows
