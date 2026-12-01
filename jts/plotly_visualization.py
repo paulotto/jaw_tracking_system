@@ -678,28 +678,34 @@ class JawMotionVisualizer:
         """
         output_path = Path(output_path)
 
-        # Ensure kaleido is installed for static export
-        try:
-            import kaleido  # type: ignore  # noqa: F401
-        except ImportError as exc:
-            raise ImportError(
-                "Static export needs kaleido, which the extra viz installs "
-                "(pip install \"jaw-tracking-system[viz]\")"
-            ) from exc
-
-        # Export based on format. Kaleido needs Chrome, which has no linux-arm64 build.
         if format not in ('pdf', 'svg', 'png', 'eps'):
             raise ValueError(f"Unsupported format: {format}")
-        try:
-            fig.write_image(output_path, format=format, width=width, height=height, scale=scale)
-        except Exception as exc:
-            if "Chrome" not in str(exc) and "chrome" not in str(exc):
-                raise
-            logger.warning(
-                "Chrome is not available for Kaleido (%s); writing the figure with matplotlib",
-                exc,
-            )
+
+        if format == 'eps':
+            # Kaleido 1.x no longer writes EPS, matplotlib does.
+            logger.info("EPS is written with matplotlib (Kaleido 1.x has no EPS export)")
             self._export_matplotlib(fig, output_path, format)
+        else:
+            # Ensure kaleido is installed for static export
+            try:
+                import kaleido  # type: ignore  # noqa: F401
+            except ImportError as exc:
+                raise ImportError(
+                    "Static export needs kaleido, which the extra viz installs "
+                    "(pip install \"jaw-tracking-system[viz]\")"
+                ) from exc
+
+            # Kaleido needs Chrome, which has no linux-arm64 build.
+            try:
+                fig.write_image(output_path, format=format, width=width, height=height, scale=scale)
+            except Exception as exc:
+                if "Chrome" not in str(exc) and "chrome" not in str(exc):
+                    raise
+                logger.warning(
+                    "Chrome is not available for Kaleido (%s), writing the figure with matplotlib",
+                    exc,
+                )
+                self._export_matplotlib(fig, output_path, format)
 
         logger.info(f"Exported figure to: {output_path}")
 

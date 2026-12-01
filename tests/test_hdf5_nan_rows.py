@@ -176,6 +176,14 @@ def test_plotly_static_export_without_chrome(tmp_path, monkeypatch):
     assert "<svg" in (tmp_path / "d.svg").read_text()
 
 
+def test_plotly_eps_export_unpatched(tmp_path):
+    """Kaleido 1.x has no EPS export. EPS goes to matplotlib (no Kaleido, no Chrome)."""
+    viz = _viewer(tmp_path)
+    for fig, name in ((viz.plot_components_2d(), "c"), (viz.plot_trajectory_3d(show_frames=False), "d")):
+        viz.export_for_latex(fig, tmp_path / f"{name}.eps", format="eps")
+        assert (tmp_path / f"{name}.eps").read_bytes().startswith(b"%!PS")
+
+
 def _connected_export(path):
     """Export of two connected intervals (source frames 100..109 and 200..209,
     two bridge rows), 1 mm per source frame along x, without t_master_us.
