@@ -21,6 +21,8 @@ __status__ = "Development"
 __date__ = '01.12.2026'
 __url__ = "https://github.com/paulotto/jaw_tracking_system"
 
+import warnings
+
 import h5py
 import numpy as np
 import pytest
@@ -41,12 +43,14 @@ def _make_pose(translation, rotation=None):
     return T
 
 
-def _write_session(path, n_frames=20, frame_rate=60.0, with_nan_frame=False):
+def _write_session(path, n_frames=20, frame_rate=60.0, with_nan_frame=False, ct_points=None):
     """
     Write a minimal but schema-correct tracking session HDF5.
 
     Each body moves along a distinct straight line so that the relative
-    transforms between bodies are easy to reason about.
+    transforms between bodies are easy to reason about. ``ct_points`` maps a
+    frame range to an extra offset of the pointer tip (CT), so that the
+    pointer touches distinct landmarks in those frames.
     """
     offsets = {"HP": np.array([0.0, 0.0, 0.0]),
                "MP": np.array([10.0, 0.0, 0.0]),
@@ -57,6 +61,10 @@ def _write_session(path, n_frames=20, frame_rate=60.0, with_nan_frame=False):
         body_poses = np.zeros((n_frames, 4, 4))
         for i in range(n_frames):
             translation = offsets[body] + np.array([i * 0.5, 0.0, 0.0])
+            if body == "CT":
+                for frames, extra in (ct_points or {}).items():
+                    if i in frames:
+                        translation = translation + np.asarray(extra, dtype=float)
             body_poses[i] = _make_pose(translation)
         if with_nan_frame:
             body_poses[0] = np.full((4, 4), np.nan)
@@ -186,7 +194,11 @@ def test_end_to_end_calibration_and_relative_motion(tmp_path):
     """A full calibration + relative-motion pass works on a synthetic session."""
     pytest.importorskip("sklearn")  # PCA landmark frame
     path = tmp_path / "session.h5"
-    _write_session(path, n_frames=30)
+    # The pointer touches three non-collinear landmarks (incisor, left and
+    # right molar) in the three calibration intervals.
+    landmarks = {range(0, 5): [0.0, 0.0, 25.0], range(5, 10): [22.0, 0.0, 0.0],
+                 range(10, 15): [-22.0, 0.0, 0.0]}
+    _write_session(path, n_frames=30, ct_points=landmarks)
 
     config = {
         "data_source": {"type": "aruco_camera", "filename": str(path)},
@@ -222,9 +234,15 @@ def test_end_to_end_calibration_and_relative_motion(tmp_path):
     analysis = core.JawMotionAnalysis(config)
     analysis.load_data()
 
-    calib = analysis.perform_calibration()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)  # degenerate landmarks would warn
+        calib = analysis.perform_calibration()
     assert "T_MP_landmark" in calib
     assert "T_HP_landmark" in calib
+    for key in ("T_MP_landmark", "T_HP_landmark"):
+        T = calib[key]
+        assert np.isfinite(T).all()
+        np.testing.assert_allclose(T[:3, :3] @ T[:3, :3].T, np.eye(3), atol=1e-9)
 
     T_rel = analysis.compute_relative_motion()
     assert T_rel.shape[1:] == (4, 4)
