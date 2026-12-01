@@ -12,9 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [1.2.0] - 2026-12-01
 
 ### Upgrade Notes
-Existing configuration files keep working without edits. For data without tracking gaps, the
+Existing configuration files run without edits. For data without tracking gaps, the
 calibration and the trajectory of a single experiment interval are the same as with 1.1.1. The
-following outputs change.
+following outputs and behaviors change.
 - **Derivatives** in the HDF5 export are now per second and in the stored translation unit.
   Version 1.1.1 wrote them per frame and in millimeters, also when `output.scale_factor`
   converted the translations (the template converts to meters). To compare a file of an
@@ -39,6 +39,18 @@ following outputs change.
   pandas, pass `comment="#"`.
 - **Connected intervals** (sub-experiments with `connect_intervals`) contain one more row per
   junction, and the interpolated rows differ slightly (see Changed).
+- **Inclusive interval ends in the library.** `get_rigid_body_transform()` and
+  `T_from_rigid_body()` now include the end frame of an interval, so `[100, 199]` gives 100
+  frames instead of 99. Without an interval they return the whole recording,
+  `(0, total_frames - 1)`. Code that calls them directly gets one more frame per interval.
+- **Split files of 1.1.1** stored the quaternions scalar-last. The readers of 1.2.0 recognize
+  these files, reorder the quaternions and log a warning. Split the export again with 1.2.0 to
+  update them.
+- **`visualization.show_plots`** now decides whether figures are shown. Version 1.1.1 showed
+  them always. With `show_plots: false` the figures stay closed, and `output.save_plots` still
+  writes them. `visualization.use_tex_font` now enables LaTeX fonts like `--latex`.
+- **Stored configuration.** The `config` and `metadata` attributes of the HDF5 export keep
+  only the last component of an absolute `data_source.filename` or `output.directory`.
 - **HDF5 readers** return the groups of a JTS-MM `session.h5` under their path in the file (for
   example `jts/T_model_origin_mand_landmark_t`). Plain exports keep their group names.
 - **Landmark order.** The README table of the six landmarks was wrong. Point 1 is the incisor and
@@ -64,7 +76,8 @@ following outputs change.
   `frame_data`.
 - **`output.hdf5_append_group`** writes the trajectories into a group of `data_source.filename`
   (for example `/jts` of a `session.h5`) instead of a separate `jaw_motion.h5`. It needs an
-  HDF5 data source. A `.mat` source is rejected before the analysis starts.
+  HDF5 data source. A `.mat` source is rejected before the analysis starts. A later run
+  replaces the whole group that JTS wrote before, so no group of an earlier run is left behind.
 - **Unit attributes** on the derivative datasets (`unit`, e.g. `m/s`, `m/s^2`, `1/s`) and the
   group attribute `derivative_time_basis`.
 - **API additions.** `MotionCaptureData.frame_times_us()` (hook for data sources with
@@ -76,19 +89,25 @@ following outputs change.
   sub-experiment trajectory in memory, for callers such as JTS-MM that need their time. The
   sub-experiment trajectories themselves are not exported. In `jts.helper` the new functions
   are `rotations_to_quaternions()`, `quaternions_to_rotations()`, `derivative_time_axis()`,
-  `find_trajectory_groups()`, `is_trajectory_group()` and `check_frame_dataset_name()`. New
-  keyword arguments are `mode`, `parent_group` and `frame_datasets` of
-  `store_transformations()`, `time_s` and `scale_factor` of `compute_derivatives()`, and
-  `scale_factor` and `unit` of `save_transformation_to_csv()`.
-- **Static figure export without Chrome.** `JawMotionVisualizer.export_for_latex()` falls back to
-  matplotlib for every format (PDF, PNG, SVG, EPS) when Kaleido cannot find Chrome (for example
-  on linux-arm64).
+  `find_trajectory_groups()`, `is_trajectory_group()`, `is_legacy_split_group()`,
+  `check_frame_dataset_name()` and `enable_tex_font()`. `JawMotionAnalysis.config_for_export()`
+  gives the configuration as it is stored in the export, and `JawMotionAnalysis.show_plots`
+  reads `visualization.show_plots`. `load_hdf5_transformations()` also returns
+  `derivative_units`, the unit attribute of each derivative. New keyword arguments are `mode`,
+  `parent_group` and `frame_datasets` of `store_transformations()`, `time_s` and `scale_factor`
+  of `compute_derivatives()`, `scale_factor` and `unit` of `save_transformation_to_csv()`, and
+  `show` of `QualysisDataPlotUtils.visualize_qualysis_data()`.
+- **Static figure export without Chrome.** `JawMotionVisualizer.export_for_latex()` writes PDF,
+  PNG and SVG with matplotlib when Kaleido cannot find Chrome (for example on linux-arm64). EPS
+  is always written with matplotlib, because Kaleido 1.x has no EPS export.
 - **Optional dependencies** as extras, `jaw-tracking-system[viz]` (plotly, kaleido) and
   `jaw-tracking-system[streaming]` (qtm-rt).
 - **Tests** for the camera source, the trigger grid, interval transitions, smoothing with
   tracking gaps, export units, HDF5 tools on files with NaN rows and on a `session.h5`, the
-  quaternion sign, the inclusive interval convention, the Qualisys `.mat` loader and the command
-  line interface on the template configuration (with synthetic recordings).
+  precision analysis with dropped frames, split files of 1.1.1, the quaternion sign, the
+  inclusive interval convention, the Qualisys `.mat` loader, the messages for missing optional
+  packages and the command line interface on the template configuration (with synthetic
+  recordings).
 - `docs/ARUCO_CAMERA.md` and a JTS-MM section in the README.
 
 ### Changed
@@ -108,6 +127,9 @@ following outputs change.
 - **`TransformationFilter`** smooths each run of finite poses separately and keeps tracking gaps
   NaN. Runs shorter than the window use the largest odd window that fits, or stay unfiltered.
   Gap-free input gives the same result as before.
+- **Derivatives with tracking gaps** are computed over each run of rows with a pose, with
+  one-sided differences at its ends. A frame without a pose is NaN in the derivatives, its
+  neighbors are not. A run of a single row has no derivative.
 - **Rotational derivatives** are computed from sign-continuous quaternions, so a `q` to `-q`
   flip no longer produces a spike. They are rates of the quaternion components (dq/dt in 1/s)
   and not angular velocities in rad/s. The documentation and plot labels now say so.
@@ -121,17 +143,36 @@ following outputs change.
   the precision analysis) read only trajectory groups and accept a parent group such as `"jts"`.
 - **Plotly viewer.** Frames without a pose are gaps in the plotted traces and get no frame
   glyph. The 2D time axis comes from `t_master_us` or `source_frame`.
+- **Precision analysis with tracking gaps.** The low-pass filter, the residuals, the metrics and
+  the Welch spectra use each run of frames with a pose. Runs too short for the filter are left
+  out with a warning, and data without any run long enough raises a `ValueError` that says so.
+- **Camera source.** If the `/optical` pose datasets and `t_master_us` differ in length, a
+  warning lists them and every body keeps the rows that all of them have. The trigger period
+  estimated from the row times (without trigger information) is no longer biased by rows that
+  arrive early or late or by frequent two-period steps.
+- **Command line.** `visualization.show_plots` and `visualization.use_tex_font` are read (see
+  Upgrade Notes). `--plot` and `--latex` set them. Without a LaTeX installation, a warning is
+  logged and the default fonts are used.
+- **Messages for missing optional packages** name the extra that installs them,
+  `jaw-tracking-system[viz]` for plotly and kaleido, `jaw-tracking-system[streaming]` for
+  qtm-rt.
+- **HDF5 attributes.** The dataset `valid` has a `note` attribute like `source_frame` and
+  `t_master_us`.
 - **scikit-learn** is imported only for the PCA of the landmark calibration, so loading data and
   the HDF5 tools work without it. It remains a dependency.
 - **Calibration prompts** of the interactive calibration name the teeth to touch, in the
   corrected landmark order (see Upgrade Notes).
-- **Packaging.** Lower bounds for the dependencies (NumPy 2.2, SciPy 1.14, h5py 3.12), the SPDX
-  license expression `CC-BY-NC-SA-4.0` instead of a license classifier, `download_url` of the
-  release tag, and an sdist with the changelog, citation file, docs, examples and scripts. The
-  README links point to the release tag on GitHub, so they also work on PyPI.
-- **Release workflow.** The GitHub workflow runs only for `v*` tags, checks that the tag
+- **Packaging.** Lower bounds for the dependencies (NumPy 2.2, SciPy 1.14, h5py 3.12, pandas
+  2.2.2, scikit-learn 1.5, matplotlib 3.9, also in `requirements.txt`), classifiers for Python
+  3.10 to 3.13, the SPDX license expression `CC-BY-NC-SA-4.0` instead of a license classifier,
+  `download_url` of the release tag, a Changelog link, and an sdist with the changelog, citation
+  file, docs, examples and scripts. The README links, also those within the README, point to
+  the release tag on GitHub, so they work on PyPI.
+- **Release workflow.** The publishing workflow runs only for `v*` tags, checks that the tag
   matches the version in `setup.py` and runs the tests against the built wheel before
-  publishing.
+  publishing. A second workflow (`tests.yml`) builds and tests the wheel on every branch push
+  and pull request, on Python 3.10 to 3.13 and with the lowest supported versions, and
+  publishes nothing.
 
 ### Fixed
 - The Qualisys loader failed with NumPy 2.4 and later, which rejects `int()` of the `(1, 1)`
@@ -141,8 +182,27 @@ following outputs change.
 - `split_hdf5_by_sub_experiments()` stored the quaternions scalar-last, while every reader of JTS
   expects scalar-first. Split files are now scalar-first.
 - `load_hdf5_transformations()`, `compare_hdf5_trajectories()`, `visualize_hdf5_trajectory()`,
-  `plot_trajectories()` and the precision analysis loader read and plot files with NaN rows.
-  The Plotly viewer keeps them NaN instead of replacing them with identity rotations.
+  `plot_trajectories()` and the precision analysis read and plot files with NaN rows (the
+  precision analysis per run of frames with a pose, see Changed). The Plotly viewer keeps them
+  NaN instead of replacing them with identity rotations.
+- `compare_hdf5_trajectories()` labels the derivatives with their `unit` attribute, and those
+  of 1.1.1 files, which have none, as per frame.
+- `TransformationFilter` raised for a trajectory without gaps that was shorter than the window.
+  It now smooths it like a short run between gaps.
+- `split_hdf5_by_sub_experiments()` wrote a file without trajectories for a sub-experiment that
+  matched no frame and logged it as created. It now writes no file and warns.
+- `check_frame_dataset_name()` rejects names with `/` (nested groups that the readers and the
+  split lose) and empty names.
+- `derivative_time_axis()` logs when it cannot use a given `t_master_us` or `source_frame` and
+  falls back to the next time basis.
+- `export_for_latex()` failed for EPS with Kaleido 1.x.
+- The template sub-experiment `complex_motion` lay outside the experiment interval, so the split
+  found no frames for it. It now lies inside.
+- The commented example in `config/README.md` nested `relative_motion`, `coordinate_transform`,
+  `smoothing` and `visualization` one level too deep. Copied without its comments, it failed
+  with `KeyError: 'relative_motion'`.
+- The split examples in the docstring and in `docs/HDF5_ANALYSIS.md` referred to a config file
+  that is not part of the package. They use `config/config.json`.
 - `plot_trajectories()` failed without `axes_label_fontsize` (a configuration without
   `plot_style`).
 - `derivative_time_axis()` warns when the sample rate is missing or zero, and the export writes
@@ -150,7 +210,7 @@ following outputs change.
 - `scripts/bump_version.py` wrote a stale version into `jts/__init__.py`. It now edits the file in
   place, also covers the new modules and tests and updates the release tag in the README links.
 - `CITATION.cff` validates against CFF 1.2.0 (no `status` in the preferred citation, no
-  trailing space in a given name).
+  trailing space in a given name) and ends with a newline.
 - Landmark table in the README and the configuration guide (see Upgrade Notes).
 - License fields of the test modules (CC BY-NC-SA 4.0 like the package), license fields of the
   FreeCAD project, and metadata of the README images removed.
