@@ -1,0 +1,54 @@
+name: Tests
+
+# Branch pushes and pull requests: build the distribution and run the tests
+# against the built wheel. Nothing is published here (see publish.yml).
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel-tests:
+    name: Wheel tests (Python ${{ matrix.python-version }}, ${{ matrix.deps }} dependencies)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        deps: ["newest"]
+        include:
+          # The lower bounds of setup.py and the viz extra
+          - python-version: "3.10"
+            deps: "lowest"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build a binary wheel and a source tarball
+        run: |
+          python3 -m pip install build twine
+          python3 -m build
+          python3 -m twine check --strict dist/*
+      - name: Install the lowest supported versions
+        if: matrix.deps == 'lowest'
+        run: >-
+          python3 -m pip install
+          numpy==2.2.0 scipy==1.14.0 h5py==3.12.0 pandas==2.2.2
+          scikit-learn==1.5.0 matplotlib==3.9.0 plotly==6.1.1 kaleido==1.0.0
+      - name: Run the tests against the built wheel
+        run: |
+          python3 -m pip install "$(ls dist/*.whl)[viz]" pytest
+          mkdir -p "${RUNNER_TEMP}/wheel-tests"
+          cp -r tests config "${RUNNER_TEMP}/wheel-tests/"
+          cd "${RUNNER_TEMP}/wheel-tests"
+          MPLBACKEND=Agg python3 -m pytest -q tests

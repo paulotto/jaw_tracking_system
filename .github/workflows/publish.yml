@@ -1,6 +1,7 @@
 name: Publish Python 🐍 distribution 📦 to PyPI # and TestPyPI
 
-# Release tags only (v1.2.0, ...). Branch pushes build nothing here.
+# Release tags only (v1.2.0, ...). Branch pushes and pull requests are tested
+# by tests.yml, which publishes nothing.
 on:
   push:
     tags:
@@ -50,7 +51,6 @@ jobs:
   publish-to-pypi:
     name: >-
       Publish Python 🐍 distribution 📦 to PyPI
-    if: startsWith(github.ref, 'refs/tags/v')  # only publish to PyPI on release tags
     needs:
       - build
     runs-on: ubuntu-latest
