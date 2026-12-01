@@ -279,3 +279,38 @@ def test_append_group_rejects_mat_source_up_front(monkeypatch, source):
     monkeypatch.setattr(core.JawMotionAnalysis, "_create_motion_data_handler", lambda self: _NoTimes())
     with pytest.raises(ValueError, match="hdf5_append_group"):
         core.JawMotionAnalysis(config)
+
+
+def test_compare_plot_labels_the_stored_derivative_units(tmp_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    _store(tmp_path / "u.h5", _constant_velocity(np.arange(30) / RATE))
+    for component, label in (("translational_velocity", "[m/s]"),
+                             ("translational_acceleration", "[m/s^2]"),
+                             ("angular_velocity", "[1/s]")):
+        fig, axes = hlp.compare_hdf5_trajectories(tmp_path / "u.h5", component=component)
+        assert axes[0].get_ylabel().endswith(label), axes[0].get_ylabel()
+        plt.close(fig)
+    units = hlp.load_hdf5_transformations(tmp_path / "u.h5")["g"]["derivative_units"]
+    assert units["translational_velocity"] == units["translational_derivative_order_1"] == "m/s"
+
+
+def test_compare_plot_labels_files_of_jts_111_per_frame(tmp_path):
+    """JTS 1.1.1 wrote derivatives per frame (in mm) without a unit attribute."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    path = tmp_path / "old.h5"
+    with h5py.File(path, "w") as f:
+        g = f.create_group("g")
+        g.attrs["sample_rate"] = RATE
+        g.attrs["unit"] = "m"
+        g.create_dataset("translations", data=np.zeros((10, 3)))
+        g.create_dataset("rotations", data=np.tile([1.0, 0, 0, 0], (10, 1)))
+        g.create_dataset("translational_derivative_order_1", data=np.zeros((10, 3)))
+    fig, axes = hlp.compare_hdf5_trajectories(path, component="translational_velocity")
+    assert axes[0].get_ylabel().endswith("[per frame]"), axes[0].get_ylabel()
+    plt.close(fig)

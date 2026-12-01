@@ -1624,6 +1624,9 @@ def load_hdf5_transformations(
                     - Translational: 'translational_velocity', 'translational_acceleration'
                     - Rotational: 'angular_velocity', 'angular_acceleration'
                     - Generic (for backward compatibility): 'velocity', 'acceleration'
+                'derivative_units': dict - Unit attribute of each derivative key
+                    and alias (e.g. 'm/s'). Files written before JTS 1.2.0 have
+                    no unit attributes (their derivatives are per frame).
                 'frame_data': dict - Per-row datasets of the group, each (N,):
                     - 'source_frame': frame index in the data source, -1 for
                       synthetic transition rows
@@ -1737,11 +1740,16 @@ def load_hdf5_transformations(
 
             # Load derivatives if available (organized by type for easier access)
             derivatives = {}
+            # Unit attribute of each derivative dataset and alias (JTS >= 1.2.0)
+            derivative_units: Dict[str, str] = {}
             for key in group.keys():  # type: ignore
                 if "derivative" in key.lower():
                     deriv_data = group[key][:]  # type: ignore
                     # Provide both original key and simplified access
                     derivatives[key] = deriv_data
+                    deriv_unit = group[key].attrs.get("unit")  # type: ignore
+                    if isinstance(deriv_unit, bytes):
+                        deriv_unit = deriv_unit.decode()
 
                     # Add convenient aliases based on type and order
                     if "translational" in key.lower():
@@ -1763,11 +1771,17 @@ def load_hdf5_transformations(
                             derivatives["rotational_acceleration"] = deriv_data
                             derivatives["angular_acceleration"] = deriv_data
 
+                    if deriv_unit:
+                        for alias, arr in derivatives.items():
+                            if arr is deriv_data:
+                                derivative_units[alias] = str(deriv_unit)
+
             if derivatives:
                 data["derivatives"] = derivatives
             else:
                 # Provide empty dict for consistent interface
                 data["derivatives"] = {}
+            data["derivative_units"] = derivative_units
 
             # Per-row datasets (source_frame, valid, t_master_us, extras)
             data["frame_data"] = _frame_datasets_of(group, len(data["translations"]))
@@ -2048,17 +2062,11 @@ def compare_hdf5_trajectories(
 
             plot_data = group_data["derivatives"][component]
 
-            # Determine units
-            if "translational" in component:
-                if "velocity" in component:
-                    unit_str = f"{unit}/s"
-                else:  # acceleration
-                    unit_str = f"{unit}/s²"
-            else:  # rotational: rates of the stored rotation components (dq/dt)
-                if "velocity" in component:
-                    unit_str = "1/s"
-                else:  # acceleration
-                    unit_str = "1/s²"
+            # Units: the unit attribute of the dataset (JTS >= 1.2.0). Files of
+            # JTS 1.1.1 have none, their derivatives are per frame.
+            unit_str = group_data.get("derivative_units", {}).get(component)
+            if not unit_str:
+                unit_str = "per frame" if "velocity" in component else "per frame²"
         else:
             raise ValueError(f"Unexpected component: {component}")
 
