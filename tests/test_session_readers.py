@@ -115,3 +115,24 @@ def test_plotly_viewer_on_session(session):
 
     viz = JawMotionVisualizer(session)
     assert viz.get_available_groups() == [f"jts/{RAW}", f"jts/{SMOOTH}"]
+
+
+def test_rerun_into_session_replaces_the_earlier_jts_output(session):
+    """A re-run without smoothing leaves no smoothed group of the earlier run behind."""
+    T = np.tile(np.eye(4), (10, 1, 1))
+    hlp.store_transformations([T], [100.0], session, group_names=[RAW], mode="a",
+                              parent_group="jts")
+    with h5py.File(session, "r") as f:
+        assert list(f["jts"]) == [RAW]
+        assert f[f"jts/{RAW}/translations"].shape == (10, 3)
+        # Capture data next to the JTS group is untouched.
+        assert f["optical/pose_cra"].shape == (N, 4, 4)
+        assert f["meta"].attrs["schema_version"] == 1
+
+
+def test_append_into_a_group_jts_did_not_write_keeps_its_contents(session):
+    T = np.tile(np.eye(4), (10, 1, 1))
+    hlp.store_transformations([T], [100.0], session, group_names=[RAW], mode="a",
+                              parent_group="optical")
+    with h5py.File(session, "r") as f:
+        assert set(f["optical"]) == {"pose_cra", "t_master_us", RAW}

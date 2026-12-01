@@ -944,8 +944,11 @@ def store_transformations(
         mode: ``"w"`` creates/overwrites the file; ``"a"`` appends into an existing
             file (e.g. multimodal ``session.h5``) without destroying other groups
         parent_group: Optional parent path (e.g. ``"jts"``) under which trajectory
-            groups are written. Existing parent contents with the same child names
-            are replaced.
+            groups are written. In append mode a parent group that JTS wrote
+            before (attribute ``jts_version``) is replaced as a whole, so a
+            re-run leaves no group of an earlier run behind. A parent group
+            that JTS did not write keeps its contents, and only children with
+            the same names are replaced.
         frame_datasets: Optional per-trajectory dict of per-row datasets written
             into the group (e.g. ``t_master_us`` with NaN for synthetic frames,
             ``source_frame``, ``valid``). ``t_master_us``, or else
@@ -992,6 +995,10 @@ def store_transformations(
         root = f
         if parent_group:
             parent_group = parent_group.strip("/")
+            if parent_group in f and "jts_version" in f[parent_group].attrs:
+                # Output of an earlier JTS run (e.g. with smoothing on): drop all of it.
+                logger.info(f"Replacing the earlier JTS output in {filename}:/{parent_group}")
+                del f[parent_group]
             if parent_group in f:
                 root = f[parent_group]
             else:
