@@ -16,22 +16,28 @@ setup(
     author="Paul-Otto Müller",
     author_email="pmueller@sim.tu-darmstadt.de",
     url="https://github.com/paulotto/jaw_tracking_system",
-    download_url=f"https://github.com/paulotto/jaw_tracking_system/tarball/{version}",
-    license="CC BY-NC-SA 4.0",
+    download_url=f"https://github.com/paulotto/jaw_tracking_system/tarball/v{version}",
+    license_expression="CC-BY-NC-SA-4.0",
+    license_files=["LICENSE"],
     packages=["jts"], # find_namespace_packages(),
     include_package_data=True,
     install_requires=[
-        "h5py",
-        "numpy",
-        "scipy",
-        "pandas",
-        "scikit-learn",
-        "matplotlib"
+        "h5py>=3.12",
+        "numpy>=2.2",
+        "scipy>=1.14",  # Rotation.as_quat(scalar_first=True)
+        "pandas>=2.2",
+        "scikit-learn>=1.5",
+        "matplotlib>=3.9",
     ],
+    extras_require={
+        # Interactive Plotly viewer and its static export (Kaleido 1.x)
+        "viz": ["plotly>=6.1.1", "kaleido>=1"],
+        # Real-time streaming from Qualisys QTM
+        "streaming": ["qtm-rt"],
+    },
     python_requires=">=3.10",
     classifiers=[
         "Programming Language :: Python :: 3",
-        "License :: Other/Proprietary License",
         "Operating System :: OS Independent",
         "Intended Audience :: Science/Research",
         # "Topic :: Scientific/Engineering :: Medical Science Apps",

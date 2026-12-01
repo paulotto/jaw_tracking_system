@@ -1,0 +1,4 @@
+[build-system]
+# setuptools 77 writes the SPDX license expression of setup.py (PEP 639).
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
