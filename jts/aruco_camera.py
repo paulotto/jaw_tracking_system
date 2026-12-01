@@ -8,9 +8,9 @@ It replaces the Qualisys export with the pose files of the ArUco camera
 tracking of JTS-MM (https://github.com/paulotto/jts-mm) and reads either
 
 1. a standalone tracking HDF5 file (``bodies/{HP,MP,CT}/`` layout, see
-   https://github.com/paulotto/jts-mm/blob/main/docs/optical/03_pose_estimation_and_output.md), or
+   https://github.com/paulotto/jts-mm/blob/v1.0.2/docs/optical/03_pose_estimation_and_output.md), or
 2. a multimodal JTS-MM ``session.h5`` (``/optical/{pose_cra,pose_mta,pose_ct}``, see
-   https://github.com/paulotto/jts-mm/blob/main/docs/software/s02_data_pipeline.md).
+   https://github.com/paulotto/jts-mm/blob/v1.0.2/docs/software/s02_data_pipeline.md).
 
 Both layouts are summarized in the JTS documentation (``docs/ARUCO_CAMERA.md``).
 The data is exposed through the same :class:`~jts.core.MotionCaptureData`

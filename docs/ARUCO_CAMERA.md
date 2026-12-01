@@ -62,7 +62,7 @@ lock.
 ### Standalone tracking file
 
 Written by the ArUco tracking of JTS-MM (schema version 1.0, described in
-[docs/optical/03_pose_estimation_and_output.md](https://github.com/paulotto/jts-mm/blob/main/docs/optical/03_pose_estimation_and_output.md)
+[docs/optical/03_pose_estimation_and_output.md](https://github.com/paulotto/jts-mm/blob/v1.0.2/docs/optical/03_pose_estimation_and_output.md)
 of JTS-MM).
 
 ```
@@ -94,7 +94,7 @@ under `bodies/` are loaded as well.
 ### Multimodal JTS-MM session
 
 Written by the JTS-MM recorder with optical tracking switched on (described in
-[docs/software/s02_data_pipeline.md](https://github.com/paulotto/jts-mm/blob/main/docs/software/s02_data_pipeline.md)
+[docs/software/s02_data_pipeline.md](https://github.com/paulotto/jts-mm/blob/v1.0.2/docs/software/s02_data_pipeline.md)
 of JTS-MM). JTS reads only the groups below and ignores the other modalities.
 
 ```
@@ -127,8 +127,17 @@ index always stands for the same time step.
   else from `meta.mcu_config_json`, else it is estimated from the row times,
 - frames without a row get NaN poses and the nominal trigger time.
 
+The estimate from the row times takes the typical row spacing, and the spacing of a half or a
+third of it when dropped frames make two- or three-period steps the most common ones. The
+period is then the time span of the rows divided by the whole number of such steps in it, so
+rows that arrive early or late do not bias it. Rows closer than half a period are logged.
+
 The frame rate of the loaded data is then the trigger rate. Files without `/optical/t_master_us`
 and standalone files keep one frame per row.
+
+The datasets `/optical/pose_*` and `/optical/t_master_us` hold one row per processed frame and
+have the same length. If they differ, a warning lists their lengths and every body keeps the
+rows that all of them have.
 
 ---
 

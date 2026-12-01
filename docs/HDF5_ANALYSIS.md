@@ -99,6 +99,7 @@ Dictionary containing transformation data for each group:
         'unit': str,                    # Unit of translations
         'metadata': str,                # Metadata string
         'derivatives': dict,            # Derivatives if stored, else empty
+        'derivative_units': dict,       # Unit attribute per derivative key, e.g. 'm/s'
         'frame_data': dict              # Per-row datasets, each (N,), see below
     }
 }
@@ -109,6 +110,15 @@ Dictionary containing transformation data for each group:
 (`True` for rows with a measured pose) and, for the camera source, `t_master_us` (acquisition
 time in microseconds, NaN for synthetic rows). Extra datasets of
 `JawMotionAnalysis.frame_datasets` appear there as well. Older files give an empty dict.
+
+`derivative_units` maps every key of `derivatives` to the `unit` attribute of its dataset (for
+example `m/s` and `1/s`). Files written before JTS 1.2.0 have no unit attributes. Their
+derivatives are per frame, and `compare_hdf5_trajectories()` labels them so.
+
+Split files of JTS 1.1.1 stored the quaternions scalar-last. The readers recognize them (file
+attribute `split_from` without the group attribute `interval_basis`), reorder the quaternions
+to scalar-first and log a warning. Split the export again with JTS 1.2.0 or later to update
+them.
 
 ```python
 data = hlp.load_hdf5_transformations('jaw_motion.h5')
@@ -393,7 +403,13 @@ jaw_motion.h5
 With `output.hdf5_append_group` set, the same groups are written below that group of
 `data_source.filename` (for example `/jts/T_model_origin_mand_landmark_t/` of a JTS-MM
 `session.h5`). The functions above find them there, and `load_hdf5_transformations()` returns
-them under the key `jts/T_model_origin_mand_landmark_t`.
+them under the key `jts/T_model_origin_mand_landmark_t`. A later run replaces the whole group
+that JTS wrote before, so no group of an earlier run (for example a smoothed trajectory that is
+no longer computed) is left behind. The other groups of the session stay untouched.
+
+The stored configuration (`config` attributes, `metadata`) keeps only the last component of an
+absolute `data_source.filename` or `output.directory`, so a shared file does not reveal local
+directories.
 
 **Group Attributes:**
 - `metadata`: JSON string with configuration and processing parameters
@@ -489,13 +505,13 @@ python examples/hdf5_analysis_example.py output/jaw_motion.h5
    if 'translational_velocity' in group_data['derivatives']:
        trans_vel = group_data['derivatives']['translational_velocity']
        vel_mag = np.linalg.norm(trans_vel, axis=1)
-       print(f"Max translational velocity: {vel_mag.max():.3f} m/s")
+       print(f"Max translational velocity: {np.nanmax(vel_mag):.3f} m/s")
    
    # Rotational derivatives
    if 'angular_velocity' in group_data['derivatives']:
        ang_vel = group_data['derivatives']['angular_velocity']
        ang_vel_mag = np.linalg.norm(ang_vel, axis=1)
-       print(f"Max angular velocity: {ang_vel_mag.max():.3f} 1/s (|dq/dt|)")
+       print(f"Max angular velocity: {np.nanmax(ang_vel_mag):.3f} 1/s (|dq/dt|)")
    ```
 
 6. **Time Axis**: Rows are not always evenly spaced in time. Connected intervals skip the frames
@@ -638,6 +654,8 @@ for name, path in output_files.items():
 - **Derivative recalculation**: Recalculates the derivatives on the time axis of the export (`derivative_time_basis`)
 - **Metadata preservation**: Copies sample rate, units, and adds split metadata
 - **Flexible intervals**: Supports both single intervals and multiple concatenated intervals
+- **No empty files**: A sub-experiment whose intervals match no frame of the file gets no output
+  file. A warning names it, and it is missing from the returned dictionary.
 
 **Sub-Experiments in Config:**
 Sub-experiments define frame intervals to extract from your recording. Useful for isolating specific motion types (e.g., chewing vs. opening/closing). When using the analysis pipeline with `use_sub_experiments: true`, only sub-experiments listed in `combine_sub_experiments` are concatenated into the final trajectory. Use `split_hdf5_by_sub_experiments()` to split an existing HDF5 file post-processing.

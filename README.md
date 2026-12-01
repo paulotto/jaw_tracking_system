@@ -11,20 +11,20 @@ The models for the hardware components are provided as STL files and inside a Fr
 ---
 
 ## Table of Contents
-- [Features](#features)
-- [Hardware](#hardware)
-- [Installation](#installation)
-- [Quick Start](#quick-start)
-- [Configuration](#configuration)
-- [Setup and Usage](#setup-and-usage)
-- [ArUco Camera Tracking and JTS-MM](#aruco-camera-tracking-and-jts-mm)
-- [Extending the Framework](#extending-the-framework)
-- [Documentation](#documentation)
-- [Examples](#examples---working-with-the-processed-data)
-- [Directory Structure](#directory-structure)
-- [Testing](#testing)
-- [License](#license)
-- [Citation](#citation)
+- [Features](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#features)
+- [Hardware](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#hardware)
+- [Installation](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#installation)
+- [Quick Start](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#quick-start)
+- [Configuration](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#configuration)
+- [Setup and Usage](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#setup-and-usage)
+- [ArUco Camera Tracking and JTS-MM](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#aruco-camera-tracking-and-jts-mm)
+- [Extending the Framework](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#extending-the-framework)
+- [Documentation](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#documentation)
+- [Examples](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#examples---working-with-the-processed-data)
+- [Directory Structure](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#directory-structure)
+- [Testing](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#testing)
+- [License](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#license)
+- [Citation](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#citation)
 
 ---
 
@@ -49,7 +49,7 @@ The mouthpiece, teeth attachment, headpiece, and digitizing pointer are designed
 Since it isn't easy to 3D-print a sharp point for the digitizing pointer, a dart point is used, which can be attached 
 to a 2BA thread connected to the digitizing pointer's tip.
 For the reflective markers, you can use reflective fibers or reflective tape.
-The headpiece can be attached and fastened to the head using hook-and-loop tape (see [Components](#components)).
+The headpiece can be attached and fastened to the head using hook-and-loop tape (see [Components](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/README.md#components)).
 
 ### Components
 | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/mouthpiece_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/mouth_attachement_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/headpiece_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/calibration_tool_render_blender.png" height="60"/> |
@@ -94,7 +94,7 @@ python -m pip install "jaw-tracking-system[streaming]"  # qtm-rt
 2. Run the analysis pipeline:
 
 ```bash
-jts-analysis path/to/config.json   # or: python -m jts.core path/to/config.json
+jts-analysis path/to/config.json   # the same as python -m jts.core path/to/config.json
 ```
 
 3. Results (trajectories, plots, exports) will be saved to the output directory specified in your config.
@@ -121,7 +121,7 @@ Print the following components from the STL files in the [models/](https://githu
 
 | Component | STL File | Recommended Material | Notes |
 |-----------|----------|---------------------|-------|
-| Mouthpiece (MTA) | [JTS_Mouth_Marker.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Mouth_Marker.stl) | Standard PLA/PETG | Attaches to teeth, must be biocompatible |
+| Mouthpiece (MTA) | [JTS_Mouth_Marker.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Mouth_Marker.stl) | Standard PLA/PETG | Mounts on the teeth attachment and carries the markers |
 | Teeth Attachment | [JTS_Teeth_Attachment.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Teeth_Attachment.stl) | Biocompatible PETG, IBT Resin | Single-use adapter for dental glue |
 | Headpiece (CRA) | [JTS_Head_Marker.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Head_Marker.stl) | Biocompatible PETG, IBT Resin | Worn on forehead |
 | Digitizing Pointer (DP) | [JTS_Calibration_Tool.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Calibration_Tool.stl) | Standard PLA/PETG | Uses 2BA thread + dart point for sharp tip |
@@ -219,13 +219,16 @@ After calibration, record the jaw movements of interest:
 #### As a Script
 
 ```bash
-jts-analysis path/to/config.json   # or: python -m jts.core path/to/config.json
+jts-analysis path/to/config.json   # the same as python -m jts.core path/to/config.json
 ```
 
 Optional flags:
 - `--verbose`, `-v` for detailed logging
-- `--plot`, `-p` to show plots interactively
-- `--latex` for LaTeX font rendering in the plots (needs a LaTeX installation)
+- `--plot`, `-p` shows the plots during the analysis. It sets `visualization.show_plots`,
+  which decides whether figures are shown (`false` keeps them closed, saved plots are still
+  written with `output.save_plots`).
+- `--latex` renders the plots with LaTeX fonts. It sets `visualization.use_tex_font` and needs
+  a LaTeX installation (without one, a warning is logged and the default fonts are used).
 
 #### As a Library
 
@@ -357,6 +360,9 @@ plt.show()
 
 ```
 jaw_tracking_system/
+├── .github/workflows/
+│   ├── publish.yml                  # Build, test and publish on v* tags
+│   └── tests.yml                    # Build and test on branch pushes and pull requests
 ├── jts/                              # Core package
 │   ├── __init__.py
 │   ├── aruco_camera.py              # ArUco camera data source (JTS-MM files)
@@ -397,6 +403,8 @@ jaw_tracking_system/
 │   ├── test_hdf5_nan_rows.py
 │   ├── test_helper.py
 │   ├── test_interval_transitions.py
+│   ├── test_legacy_split_files.py
+│   ├── test_optional_dependencies.py
 │   ├── test_precision_analysis.py
 │   ├── test_quaternion_sign.py
 │   ├── test_qualisys.py
@@ -419,6 +427,11 @@ Run the test suite with:
 ```bash
 pytest tests
 ```
+
+The tests use synthetic recordings only. The tests of the Plotly viewer are skipped without the
+`viz` extra. GitHub Actions runs them against the built wheel on every branch push and pull
+request (`.github/workflows/tests.yml`, Python 3.10 to 3.13 and the lowest supported dependency
+versions), and again before a release is published (`publish.yml`).
 
 ## License
 
