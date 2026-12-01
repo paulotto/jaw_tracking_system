@@ -205,3 +205,56 @@ def test_config_unit_and_scale_factor(monkeypatch):
 
     assert called_args['scale_factor'] == 0.001
     assert called_args['unit'] == "m"
+
+
+def test_save_hdf5_results_passes_append_kwargs(monkeypatch, tmp_path):
+    """Append-group config is forwarded to store_transformations."""
+    session = tmp_path / "session.h5"
+    session.write_bytes(b"")  # path only; store is mocked
+
+    config = {
+        "data_source": {"type": "qualisys", "filename": str(session)},
+        "analysis": {
+            "calibration": {},
+            "relative_motion": {"reference_body": "A", "moving_body": "B"},
+            "experiment": {"frame_interval": [0, 1]},
+            "smoothing": {"enabled": False},
+            "coordinate_transform": {"enabled": False, "calibration_type": "test",
+                                     "model_points": [[0, 0, 0], [1, 0, 0], [0, 1, 0]]}
+        },
+        "output": {
+            "directory": str(tmp_path),
+            "hdf5_append_group": "jts",
+            "unit": "mm",
+            "scale_factor": 1.0,
+        },
+    }
+
+    class DummyMotionData:
+        rigid_bodies = {"A": object(), "B": object()}
+        frame_rate = 100
+        total_frames = 2
+        def load_data(self, filename):
+            pass
+        def get_rigid_body_transform(self, body_name, frame_interval=None):
+            return np.tile(np.eye(4), (2, 1, 1))
+        def compute_relative_transform(self, body1, body2, frame_interval=None):
+            return np.tile(np.eye(4), (2, 1, 1))
+
+    monkeypatch.setattr(core.JawMotionAnalysis, "_create_motion_data_handler", lambda self: DummyMotionData())
+    analysis = core.JawMotionAnalysis(config)
+    analysis.motion_data = DummyMotionData()  # type: ignore
+    analysis.trajectories["T_model_origin_mand_landmark_t"] = np.tile(np.eye(4), (2, 1, 1))
+    analysis.active_trajectory_label = "raw"
+
+    called = {}
+    def fake_store(*args, **kwargs):
+        called.update(kwargs)
+        called["filename"] = args[2] if len(args) > 2 else kwargs.get("filename")
+
+    monkeypatch.setattr("jts.helper.store_transformations", fake_store)
+    analysis._save_hdf5_results(tmp_path)
+
+    assert called.get("mode") == "a"
+    assert called.get("parent_group") == "jts"
+    assert Path(called["filename"]) == session

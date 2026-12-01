@@ -143,6 +143,32 @@ def test_store_transformations_scale_and_unit(tmp_path):
         assert group.attrs['unit'] == 'cm'
 
 
+def test_store_transformations_append_parent_group(tmp_path):
+    """Append mode writes under a parent group without destroying siblings."""
+    import h5py
+
+    path = tmp_path / "session.h5"
+    with h5py.File(path, "w") as f:
+        f.create_group("optical").create_dataset("t_master_us", data=[1, 2, 3])
+
+    T = np.tile(np.eye(4), (3, 1, 1))
+    hlp.store_transformations(
+        [T],
+        [50.0],
+        path,
+        group_names=["traj"],
+        mode="a",
+        parent_group="jts",
+        store_as_quaternion=False,
+        derivative_order=0,
+    )
+
+    with h5py.File(path, "r") as f:
+        assert list(f["optical"]["t_master_us"]) == [1, 2, 3]
+        assert "traj" in f["jts"]
+        assert f["jts"]["traj"]["translations"].shape == (3, 3)
+
+
 def test_inspect_hdf5(tmp_path):
     """
     Test the inspect_hdf5 function:

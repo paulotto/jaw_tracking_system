@@ -754,17 +754,45 @@ def _set_axes_equal(ax):
 # File I/O utilities
 
 
+def rotations_to_quaternions(rotations: np.ndarray, continuous: bool = False) -> np.ndarray:
+    """
+    ``(N, 3, 3)`` rotation matrices to scalar-first ``(N, 4)`` quaternions.
+
+    Rows with a non-finite matrix (lost tracking) become NaN instead of making
+    scipy raise. With ``continuous`` the sign of each quaternion is chosen to
+    stay in the hemisphere of the previous finite one, so differentiating the
+    components does not jump at ``q`` -> ``-q`` flips.
+    """
+    rotations = np.asarray(rotations, dtype=np.float64)
+    out = np.full((len(rotations), 4), np.nan)
+    ok = np.isfinite(rotations).reshape(len(rotations), -1).all(axis=1)
+    if np.any(ok):
+        out[ok] = R.from_matrix(rotations[ok]).as_quat(scalar_first=True)
+    if continuous:
+        idx = np.flatnonzero(ok)
+        for a, b in zip(idx[:-1], idx[1:]):
+            if np.dot(out[a], out[b]) < 0.0:
+                out[b] = -out[b]
+    return out
+
+
 def save_transformation_to_csv(
-    transform_matrices: np.ndarray, csv_file: Union[str, Path]
+    transform_matrices: np.ndarray, csv_file: Union[str, Path],
+    scale_factor: float = 1.0, unit: str = "mm",
 ) -> None:
     """
     Save transformation matrices to CSV file.
 
-    Format: [tx, ty, tz, qw, qx, qy, qz] per row
+    Format: a ``#`` header naming the columns and the translation unit, then
+    ``[tx, ty, tz, qw, qx, qy, qz]`` per row. Translations are multiplied by
+    ``scale_factor`` -- pass the same ``output.scale_factor``/``unit`` as the
+    HDF5 export so both files agree. Rows without a pose are written as NaN.
 
     Args:
         transform_matrices: Array of shape (N, 4, 4)
         csv_file: Output file path
+        scale_factor: Factor applied to translations (e.g. 0.001 for mm -> m)
+        unit: Translation unit after scaling (written into the header)
     """
     if transform_matrices.ndim != 3 or transform_matrices.shape[1:] != (4, 4):
         raise ValueError("Input must have shape (N, 4, 4)")
@@ -772,18 +800,13 @@ def save_transformation_to_csv(
     csv_file = Path(csv_file)
     csv_file.parent.mkdir(parents=True, exist_ok=True)
 
+    translations = np.asarray(transform_matrices[:, :3, 3], dtype=np.float64) * scale_factor
+    quaternions = rotations_to_quaternions(transform_matrices[:, :3, :3])
     with open(csv_file, "w", newline="") as f:
+        f.write(f"# unit={unit}\n")
+        f.write(f"# tx_{unit},ty_{unit},tz_{unit},qw,qx,qy,qz\n")
         writer = csv.writer(f)
-
-        for T in transform_matrices:
-            # Extract translation and rotation
-            translation = T[:3, 3]
-            rotation_matrix = T[:3, :3]
-
-            # Convert to quaternion (scalar-first)
-            quaternion = R.from_matrix(rotation_matrix).as_quat(scalar_first=True)
-
-            # Write row
+        for translation, quaternion in zip(translations, quaternions):
             writer.writerow([*translation, *quaternion])
 
     logger.info(f"Saved {len(transform_matrices)} transformations to: {csv_file}")
@@ -808,7 +831,7 @@ def load_csv_to_transformations(
     if not file_path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    data = np.loadtxt(file_path, delimiter=delimiter)
+    data = np.loadtxt(file_path, delimiter=delimiter, ndmin=2)  # skips "#" header lines
 
     if data.shape[1] != 7:
         raise ValueError(f"Expected 7 columns, got {data.shape[1]}")
@@ -817,12 +840,15 @@ def load_csv_to_transformations(
     translations = data[:, :3]
     quaternions = data[:, 3:]  # [qw, qx, qy, qz]
 
-    # Convert quaternions to rotation matrices
+    # Convert quaternions to rotation matrices (NaN rows = no pose)
     # scipy expects [qx, qy, qz, qw] order
-    rotation_matrices = R.from_quat(quaternions[:, [1, 2, 3, 0]]).as_matrix()
+    N = len(data)
+    rotation_matrices = np.full((N, 3, 3), np.nan)
+    ok = np.isfinite(quaternions).all(axis=1)
+    if np.any(ok):
+        rotation_matrices[ok] = R.from_quat(quaternions[ok][:, [1, 2, 3, 0]]).as_matrix()
 
     # Build transformation matrices
-    N = len(data)
     transformations = np.zeros((N, 4, 4))
     transformations[:, :3, :3] = rotation_matrices
     transformations[:, :3, 3] = translations
@@ -843,6 +869,9 @@ def store_transformations(
     unit: str = "mm",
     group_names: Optional[List[str]] = None,
     config: Optional[Dict] = None,
+    mode: str = "w",
+    parent_group: Optional[str] = None,
+    frame_datasets: Optional[List[Optional[Dict[str, np.ndarray]]]] = None,
 ) -> None:
     """
     Store transformation matrices to HDF5 file.
@@ -858,9 +887,27 @@ def store_transformations(
         unit: Unit of translations (default: 'mm')
         group_names: Optional list of group names for each transformation set
         config: Optional configuration dictionary to store as JSON at file and group level
+        mode: ``"w"`` creates/overwrites the file; ``"a"`` appends into an existing
+            file (e.g. multimodal ``session.h5``) without destroying other groups
+        parent_group: Optional parent path (e.g. ``"jts"``) under which trajectory
+            groups are written. Existing parent contents with the same child names
+            are replaced.
+        frame_datasets: Optional per-trajectory dict of per-row datasets written
+            into the group (e.g. ``t_master_us`` with NaN for synthetic frames,
+            ``source_frame``, ``valid``). ``t_master_us`` also sets the time
+            spacing of the derivatives.
     """
+    import datetime
+
     filename = Path(filename)
-    filename.parent.mkdir(parents=True, exist_ok=True)
+    if mode not in ("w", "a"):
+        raise ValueError(f"mode must be 'w' or 'a', got {mode!r}")
+    if mode == "w":
+        filename.parent.mkdir(parents=True, exist_ok=True)
+    elif not filename.exists():
+        raise FileNotFoundError(
+            f"Cannot append JTS output: file does not exist: {filename}"
+        )
 
     if metadata is not None and len(metadata) != len(T_t_list):
         raise ValueError("Metadata list length must match transformation list length")
@@ -868,20 +915,38 @@ def store_transformations(
         raise ValueError(
             "group_names list length must match transformation list length"
         )
+    if frame_datasets is not None and len(frame_datasets) != len(T_t_list):
+        raise ValueError(
+            "frame_datasets list length must match transformation list length"
+        )
 
-    with h5py.File(filename, "w") as f:
-        # Store file-level metadata
-        import datetime
-        f.attrs["creation_date"] = datetime.datetime.now().isoformat()
-        f.attrs["jts_version"] = __version__
-        if config is not None:
-            import json
-            f.attrs["config"] = json.dumps(config)
-        
+    with h5py.File(filename, mode) as f:
+        if mode == "w":
+            f.attrs["creation_date"] = datetime.datetime.now().isoformat()
+            f.attrs["jts_version"] = __version__
+            if config is not None:
+                f.attrs["config"] = json.dumps(config)
+        else:
+            # Annotate the session without clobbering capture metadata.
+            f.attrs["jts_analysis_date"] = datetime.datetime.now().isoformat()
+            f.attrs["jts_version"] = __version__
+
+        root = f
+        if parent_group:
+            parent_group = parent_group.strip("/")
+            if parent_group in f:
+                root = f[parent_group]
+            else:
+                root = f.create_group(parent_group)
+            root.attrs["jts_version"] = __version__
+            root.attrs["creation_date"] = datetime.datetime.now().isoformat()
+            if config is not None:
+                root.attrs["config"] = json.dumps(config)
+
         for i, (T_t, sample_rate) in enumerate(zip(T_t_list, sample_rates)):
             group_name = group_names[i] if group_names else f"T_{i}"
             _store_single_transformation(
-                f,
+                root,
                 group_name,
                 T_t,
                 sample_rate,
@@ -891,13 +956,15 @@ def store_transformations(
                 derivative_order,
                 scale_factor,
                 config,
+                frame_datasets[i] if frame_datasets else None,
             )
 
-    logger.info(f"Stored {len(T_t_list)} transformation sets to: {filename}")
+    dest = f"{filename}:/{parent_group}" if parent_group else str(filename)
+    logger.info(f"Stored {len(T_t_list)} transformation sets to: {dest}")
 
 
 def _store_single_transformation(
-    f: h5py.File,
+    f: Union[h5py.File, h5py.Group],
     group_name: str,
     T_t: np.ndarray,
     sample_rate: float,
@@ -907,12 +974,15 @@ def _store_single_transformation(
     derivative_order: int,
     scale_factor: float,
     config: Optional[Dict] = None,
+    frame_data: Optional[Dict[str, np.ndarray]] = None,
 ) -> None:
     """Store a single transformation array to HDF5 group."""
     if T_t.ndim != 3 or T_t.shape[1:] != (4, 4):
         raise ValueError(f"Transformation array {group_name} must have shape (N, 4, 4)")
 
-    # Create group
+    # Replace if re-running analysis into the same session group.
+    if group_name in f:
+        del f[group_name]
     group = f.create_group(group_name)
 
     # Store metadata and sample rate
@@ -934,40 +1004,88 @@ def _store_single_transformation(
 
     # Store rotations
     if store_as_quaternion:
-        quaternions = np.array(
-            [
-                R.from_matrix(T_t[j, :3, :3]).as_quat(scalar_first=True)
-                for j in range(len(T_t))
-            ]
-        )
-        group.create_dataset("rotations", data=quaternions)
+        group.create_dataset("rotations", data=rotations_to_quaternions(T_t[:, :3, :3]))
     else:
         group.create_dataset("rotations", data=T_t[:, :3, :3])
 
+    # Per-row datasets (acquisition time, source frame, validity masks).
+    for key, arr in (frame_data or {}).items():
+        arr = np.asarray(arr)
+        if arr.shape[:1] != (len(T_t),):
+            raise ValueError(
+                f"frame dataset '{key}' has {arr.shape[:1]} rows, {group_name} has {len(T_t)}"
+            )
+        ds = group.create_dataset(key, data=arr)
+        if key == "t_master_us":
+            ds.attrs["unit"] = "us"
+            ds.attrs["note"] = (
+                "acquisition time of the source frame on the data source clock; "
+                "NaN = synthetic transition frame"
+            )
+        elif key == "source_frame":
+            ds.attrs["note"] = "frame index in the data source; -1 = synthetic transition frame"
+
     # Compute and store derivatives if requested
     if derivative_order > 0:
-        _store_derivatives(group, T_t, store_as_quaternion, derivative_order)
+        t_us = (frame_data or {}).get("t_master_us")
+        time_s, basis = derivative_time_axis(len(T_t), sample_rate, t_us)
+        group.attrs["derivative_time_basis"] = basis
+        _store_derivatives(group, T_t, store_as_quaternion, derivative_order,
+                           time_s=time_s, scale_factor=scale_factor, unit=unit or "mm")
+
+
+def derivative_time_axis(
+    n: int, sample_rate: float, t_master_us: Optional[np.ndarray] = None
+) -> Tuple[np.ndarray, str]:
+    """
+    Sample times in seconds for differentiating an exported trajectory.
+
+    Uses the per-row ``t_master_us`` when given (NaN rows -- synthetic
+    transition frames -- are interpolated between their real neighbours),
+    otherwise ``row / sample_rate``. Returns ``(time_s, basis)``.
+    """
+    if t_master_us is not None:
+        t = np.asarray(t_master_us, dtype=np.float64).reshape(-1)
+        ok = np.isfinite(t)
+        if t.shape[0] == n and ok.sum() >= 2:
+            idx = np.arange(n, dtype=np.float64)
+            filled = np.interp(idx, idx[ok], t[ok])
+            if np.all(np.diff(filled) > 0):
+                return (filled - filled[0]) * 1e-6, "t_master_us"
+    hz = float(sample_rate) if sample_rate and sample_rate > 0 else 1.0
+    return np.arange(n, dtype=np.float64) / hz, "sample_rate"
 
 
 def _store_derivatives(
-    group: h5py.Group, T_t: np.ndarray, rot_as_quaternion: bool, derivative_order: int
+    group: h5py.Group, T_t: np.ndarray, rot_as_quaternion: bool, derivative_order: int,
+    time_s: Optional[np.ndarray] = None, scale_factor: float = 1.0, unit: str = "mm",
 ) -> None:
-    """Compute and store transformation derivatives."""
+    """Compute and store transformation derivatives (per second, stored unit)."""
     trans_derivs, rot_derivs = compute_derivatives(
-        T_t, rot_as_quaternion, derivative_order
+        T_t, rot_as_quaternion, derivative_order, time_s=time_s, scale_factor=scale_factor
     )
 
+    per = "s" if time_s is not None else "sample"
     for order in range(1, derivative_order + 1):
-        group.create_dataset(
+        suffix = per if order == 1 else f"{per}^{order}"
+        ds = group.create_dataset(
             f"translational_derivative_order_{order}", data=trans_derivs[order - 1]
         )
-        group.create_dataset(
+        ds.attrs["unit"] = f"{unit}/{suffix}"
+        ds = group.create_dataset(
             f"rotational_derivative_order_{order}", data=rot_derivs[order - 1]
+        )
+        ds.attrs["unit"] = f"1/{suffix}"
+        ds.attrs["note"] = (
+            "time derivative of the stored rotation components "
+            + ("(unit quaternion w,x,y,z; angular velocity = 2 conj(q) * dq/dt)"
+               if rot_as_quaternion else "(rotation-matrix elements)")
         )
 
 
 def compute_derivatives(
-    T_t: np.ndarray, rot_as_quaternion: bool = True, derivative_order: int = 1
+    T_t: np.ndarray, rot_as_quaternion: bool = True, derivative_order: int = 1,
+    time_s: Optional[np.ndarray] = None, scale_factor: float = 1.0,
 ) -> Tuple[List[np.ndarray], List[np.ndarray]]:
     """
     Compute derivatives of transformation matrices.
@@ -975,7 +1093,12 @@ def compute_derivatives(
     Args:
         T_t: Array of shape (N, 4, 4) transformations
         rot_as_quaternion: If True, compute rotational derivatives as quaternions
+            (sign-continuous, so q -> -q flips do not produce spikes)
         derivative_order: Maximum derivative order to compute
+        time_s: Optional (N,) sample times in seconds; derivatives are then per
+            second. ``None`` keeps per-sample differences.
+        scale_factor: Factor applied to translations before differentiating
+            (the same ``scale_factor`` the export applies to ``translations``)
 
     Returns:
         Tuple of (translational_derivatives, rotational_derivatives)
@@ -984,12 +1107,15 @@ def compute_derivatives(
         raise ValueError("Input must have shape (N, 4, 4)")
 
     # Extract components
-    translations = T_t[:, :3, 3]
+    translations = np.asarray(T_t[:, :3, 3], dtype=np.float64) * scale_factor
     rotations = T_t[:, :3, :3]
 
     # Convert rotations if needed
     if rot_as_quaternion:
-        rotations = R.from_matrix(rotations).as_quat(scalar_first=True)
+        rotations = rotations_to_quaternions(rotations, continuous=True)
+
+    # With time_s, np.gradient uses the real (possibly uneven) sample spacing.
+    spacing = () if time_s is None else (np.asarray(time_s, dtype=np.float64),)
 
     # Compute derivatives
     trans_derivs = []
@@ -999,8 +1125,12 @@ def compute_derivatives(
     current_rot = rotations
 
     for order in range(derivative_order):
-        current_trans = np.gradient(current_trans, axis=0)
-        current_rot = np.gradient(current_rot, axis=0)
+        if len(T_t) < 2:
+            current_trans = np.full_like(current_trans, np.nan, dtype=np.float64)
+            current_rot = np.full_like(current_rot, np.nan, dtype=np.float64)
+        else:
+            current_trans = np.gradient(current_trans, *spacing, axis=0)
+            current_rot = np.gradient(current_rot, *spacing, axis=0)
 
         trans_derivs.append(current_trans)
         rot_derivs.append(current_rot)

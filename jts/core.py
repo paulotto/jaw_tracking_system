@@ -439,6 +439,17 @@ class MotionCaptureData(ABC):
         """
         pass
 
+    def frame_times_us(self, frames: np.ndarray) -> Optional[np.ndarray]:
+        """
+        Acquisition time (µs) of each frame index, NaN for ``-1`` (synthetic).
+
+        The HDF5 export writes these times as the per-row dataset
+        ``t_master_us`` (the name of the timestamps in the camera files).
+        Sources without per-frame timestamps return ``None``. The export then
+        writes no time dataset and differentiates against ``row / sample_rate``.
+        """
+        return None
+
 
 class QualysisMotionCaptureData(MotionCaptureData):
     """
@@ -589,6 +600,14 @@ class JawMotionAnalysis:
             'T_model_origin_mand_landmark_t_smooth': None  # Smoothed version
         }
         self.sub_experiment_trajectories = None
+
+        # Source frame of every trajectory row (-1 = synthetic transition frame),
+        # set by compute_relative_motion(); maps rows back to acquisition time.
+        self.source_frames: Optional[np.ndarray] = None
+        self.sub_experiment_source_frames: Dict[str, np.ndarray] = {}
+        # Extra per-frame datasets (name -> (N,) array) written next to each
+        # exported trajectory, e.g. a gap-fill mask from a wrapper script.
+        self.frame_datasets: Dict[str, np.ndarray] = {}
 
         # Registration transform
         self.T_model_origin_max_marker = None
@@ -761,7 +780,10 @@ class JawMotionAnalysis:
             return T_relative
 
         # Process intervals
-        return processor.process_intervals(get_interval_motion, intervals, connect)
+        trajectory = processor.process_intervals(get_interval_motion, intervals, connect)
+        if processor.source_frames is not None:
+            self.sub_experiment_source_frames[name] = processor.source_frames
+        return trajectory
 
     def perform_calibration(self) -> Dict[str, np.ndarray]:
         """
@@ -910,6 +932,7 @@ class JawMotionAnalysis:
                     combined_intervals,
                     exp_config.get('interpolation', {}).get('connect_intervals', True)
                 )
+                self.source_frames = processor.source_frames
 
                 # Store sub-experiment trajectories
                 self.sub_experiment_trajectories = sub_trajectories
@@ -959,11 +982,47 @@ class JawMotionAnalysis:
             T_relative_t = self.motion_data.compute_relative_transform(
                 reference_body, moving_body, interval  # type: ignore
             )
+            if T_relative_t is not None:
+                self.source_frames = interval.start + np.arange(len(T_relative_t), dtype=np.int64)
 
         if T_relative_t is None:
             raise RuntimeError(f"Failed to compute relative transform between {reference_body} and {moving_body}")
 
         return T_relative_t
+
+    def frame_times_us(self, source_frames: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
+        """
+        Acquisition time (µs) of each trajectory row; NaN for synthetic rows.
+
+        Args:
+            source_frames: Frame indices (default: the main trajectory's).
+
+        Returns:
+            ``(N,)`` float array, or ``None`` if the data source has no timestamps.
+        """
+        frames = self.source_frames if source_frames is None else source_frames
+        getter = getattr(self.motion_data, 'frame_times_us', None)
+        if frames is None or getter is None:
+            return None
+        return getter(np.asarray(frames, dtype=np.int64))
+
+    def _per_frame_datasets(self, n: int) -> Dict[str, np.ndarray]:
+        """Per-row datasets exported beside the main trajectory (length ``n``)."""
+        out: Dict[str, np.ndarray] = {}
+        frames = self.source_frames
+        if frames is None or len(frames) != n:
+            return out
+        out['source_frame'] = np.asarray(frames, dtype=np.int64)
+        t_us = self.frame_times_us(frames)
+        if t_us is not None:
+            out['t_master_us'] = np.asarray(t_us, dtype=np.float64)
+        for key, arr in self.frame_datasets.items():
+            arr = np.asarray(arr)
+            if arr.shape[:1] == (n,):
+                out[key] = arr
+            else:
+                logger.warning(f"frame dataset '{key}' has {arr.shape[:1]} rows, trajectory {n}; skipped")
+        return out
 
     def transform_to_ref_markers_coordinates(self) -> np.ndarray:
         """
@@ -1302,7 +1361,11 @@ class JawMotionAnalysis:
         # Save the active trajectory to CSV
         if output_config.get('save_csv', True) and self.active_trajectory is not None:
             csv_filename = output_dir / f"{output_config.get('csv_filename', 'jaw_motion')}_{self.active_trajectory_label}.csv"
-            hlp.save_transformation_to_csv(self.active_trajectory, csv_filename)
+            hlp.save_transformation_to_csv(
+                self.active_trajectory, csv_filename,
+                scale_factor=output_config.get('scale_factor', 1.0),
+                unit=output_config.get('unit', 'mm'),
+            )
             logger.info(f"✓ Saved {self.active_trajectory_label} trajectory to {csv_filename}")
 
         # Save to HDF5
@@ -1321,16 +1384,39 @@ class JawMotionAnalysis:
         """
         Save results to HDF5 format.
 
+        By default writes a new ``jaw_motion.h5`` under ``output_dir``. When
+        ``output.hdf5_append_group`` is set (e.g. ``"jts"``), trajectories are
+        appended into ``data_source.filename`` under that parent group instead,
+        so the kinematics are stored beside the source data of an HDF5 source
+        (for example a multimodal JTS-MM ``session.h5``).
+
         Args:
-            output_dir: Directory where HDF5 file will be saved
+            output_dir: Directory where HDF5 file will be saved (sidecar mode)
         """
-        filename = output_dir / self.config['output'].get('hdf5_filename', 'jaw_motion.h5')
+        output_cfg = self.config.get('output', {})
+        append_group = output_cfg.get('hdf5_append_group') or None
+        if append_group:
+            append_group = str(append_group).strip("/")
+            source = self.config.get('data_source', {}).get('filename')
+            if not source:
+                raise ValueError(
+                    "output.hdf5_append_group requires data_source.filename "
+                    "(the session to append into)"
+                )
+            filename = Path(source)
+            mode = "a"
+            parent_group = append_group
+        else:
+            filename = output_dir / output_cfg.get('hdf5_filename', 'jaw_motion.h5')
+            mode = "w"
+            parent_group = None
 
         # Prepare data and metadata
         transforms = []
         sample_rates = []
         metadata_list = []
         group_names = []
+        frame_sets = []
 
         # Add raw trajectory if available
         if self.trajectories['T_model_origin_mand_landmark_t'] is not None:
@@ -1342,6 +1428,7 @@ class JawMotionAnalysis:
             sample_rates.append(frame_rate)
             metadata_list.append(f"Raw T_model_origin_mand_landmark_t. Config: {json.dumps(self.config)}")
             group_names.append('T_model_origin_mand_landmark_t')
+            frame_sets.append(self._export_frame_sets())
 
         # Add smoothed trajectory if available and different
         if (self.trajectories['T_model_origin_mand_landmark_t_smooth'] is not None and
@@ -1358,6 +1445,7 @@ class JawMotionAnalysis:
                 f"Config: {json.dumps(self.config)}"
             )
             group_names.append('T_model_origin_mand_landmark_t_smooth')
+            frame_sets.append(self._export_frame_sets())
 
         if transforms:
             hlp.store_transformations(
@@ -1365,16 +1453,36 @@ class JawMotionAnalysis:
                 sample_rates,
                 filename,
                 metadata_list,
-                store_as_quaternion=self.config['output'].get('store_quaternions', True),
-                derivative_order=self.config['output'].get('derivative_order', 2),
-                scale_factor=self.config['output'].get('scale_factor', 1.0),
-                unit=self.config['output'].get('unit', 'mm'),
+                store_as_quaternion=output_cfg.get('store_quaternions', True),
+                derivative_order=output_cfg.get('derivative_order', 2),
+                scale_factor=output_cfg.get('scale_factor', 1.0),
+                unit=output_cfg.get('unit', 'mm'),
                 group_names=group_names,
-                config=self.config
+                config=self.config,
+                mode=mode,
+                parent_group=parent_group,
+                frame_datasets=frame_sets,
             )
-            logger.info(f"✓ Saved {len(transforms)} trajectories to {filename}")
+            dest = f"{filename}:/{parent_group}" if parent_group else str(filename)
+            logger.info(f"✓ Saved {len(transforms)} trajectories to {dest}")
         else:
             logger.warning("⚠ No trajectories available for HDF5 export")
+
+    def _export_frame_sets(self) -> Dict[str, np.ndarray]:
+        """Per-row datasets for an exported group: time, source frame, validity.
+
+        ``valid`` marks rows backed by a measured pose (finite raw pose on a real
+        frame); synthetic transition frames and tracking holes are ``False``.
+        """
+        raw = self.trajectories['T_model_origin_mand_landmark_t']
+        if raw is None:
+            return {}
+        out = self._per_frame_datasets(len(raw))
+        valid = np.isfinite(np.asarray(raw)).reshape(len(raw), -1).all(axis=1)
+        if 'source_frame' in out:
+            valid &= out['source_frame'] >= 0
+        out.setdefault('valid', valid)
+        return out
 
     def _save_plots(self, output_dir: Path) -> None:
         """
