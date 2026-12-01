@@ -48,3 +48,35 @@ def test_all_nan_side_joins_without_transition():
     proc, T = _run(a, b)
     assert T.shape[0] == 10
     np.testing.assert_array_equal(proc.source_frames, np.r_[np.arange(5), np.arange(20, 25)])
+
+
+def test_bridge_poses_match_their_place_in_time():
+    """With NaN edge frames, the bridge rows are placed in time between the two
+    interval ends (as derivative_time_axis places them) and their poses
+    interpolate between the nearest finite poses at those times. A track that
+    moves 1 mm per frame then gives x == frame on the bridge.
+    """
+    from jts import helper as hlp
+
+    a, b = _track(0, 10), _track(20, 10)
+    a[-2:] = np.nan
+    b[0] = np.nan
+    data = {0: a, 20: b}
+    proc = MultiIntervalProcessor(InterpolationMethod.LINEAR, transition_frames=4)
+    ivs = [FrameInterval(0, 9, "a"), FrameInterval(20, 29, "b")]
+    T = proc.process_intervals(lambda iv: data[iv.start], ivs, connect=True)
+    t_s, basis = hlp.derivative_time_axis(len(T), 1.0, source_frame=proc.source_frames)
+    assert basis == "source_frame"
+    bridge = proc.source_frames == -1
+    np.testing.assert_allclose(T[bridge, 0, 3], t_s[bridge], atol=1e-12)
+    np.testing.assert_allclose(t_s[bridge], 9 + np.arange(1, 5) * 11 / 5)
+
+
+def test_bridge_without_nan_edges_unchanged():
+    """Finite interval ends: the bridge is evenly spaced between them, as before."""
+    a, b = _track(0, 10), _track(20, 10)
+    data = {0: a, 20: b}
+    proc = MultiIntervalProcessor(InterpolationMethod.LINEAR, transition_frames=4)
+    ivs = [FrameInterval(0, 9, "a"), FrameInterval(20, 29, "b")]
+    T = proc.process_intervals(lambda iv: data[iv.start], ivs, connect=True)
+    np.testing.assert_allclose(T[10:14, 0, 3], 9 + np.arange(1, 5) * 11 / 5)

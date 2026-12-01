@@ -232,11 +232,16 @@ class MultiIntervalProcessor:
                     )
                     transition = []
                 else:
+                    # Bridge rows sit evenly between the two interval ends in
+                    # time (as derivative_time_axis places rows with source
+                    # frame -1). Their poses interpolate between the finite
+                    # poses at the frames k_prev and k_next.
                     transition = self._create_transition(
                         prev_transforms[k_prev],
                         transforms[k_next],
                         prev_interval.start + len(prev_transforms) - 1,
-                        interval.start
+                        interval.start,
+                        pose_frames=(prev_interval.start + k_prev, interval.start + k_next),
                     )
                 connected_transforms.extend(transition)
                 source_frames.extend([-1] * len(transition))
@@ -268,9 +273,13 @@ class MultiIntervalProcessor:
                            frame_start: int,
                            frame_end: int,
                            T_before: Optional[np.ndarray] = None,
-                           T_after: Optional[np.ndarray] = None) -> List[np.ndarray]:
+                           T_after: Optional[np.ndarray] = None,
+                           pose_frames: Optional[Tuple[int, int]] = None) -> List[np.ndarray]:
         """
         Create smooth transition between two transformations.
+
+        The transition rows lie evenly spaced in time between ``frame_start``
+        and ``frame_end`` (exclusive).
 
         Args:
             T_start: Starting transformation (4x4)
@@ -279,6 +288,9 @@ class MultiIntervalProcessor:
             frame_end: Ending frame number
             T_before: Transformation before T_start (for velocity estimation)
             T_after: Transformation after T_end (for velocity estimation)
+            pose_frames: Frames of ``T_start`` and ``T_end`` when they are not
+                ``frame_start`` and ``frame_end`` (an interval edge without a
+                pose). Each row then interpolates at its own time between them.
 
         Returns:
             List of interpolated transformations
@@ -300,6 +312,9 @@ class MultiIntervalProcessor:
 
         # Interior points only: t=0 and t=1 are the real endpoint frames.
         t = np.linspace(0, 1, num_frames + 2)[1:-1]
+        if pose_frames is not None and pose_frames != (frame_start, frame_end):
+            row_frames = frame_start + t * (frame_end - frame_start)
+            t = (row_frames - pose_frames[0]) / float(pose_frames[1] - pose_frames[0])
 
         if self.interpolation_method == InterpolationMethod.LINEAR:
             positions = self._linear_interpolate_positions(pos_start, pos_end, t)
