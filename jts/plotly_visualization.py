@@ -76,7 +76,7 @@ class JawMotionVisualizer:
         logger.info(f"Loading data from {self.hdf5_path}")
 
         with h5py.File(self.hdf5_path, 'r') as f:
-            # Trajectory groups only: a multimodal session.h5 holds them under
+            # Trajectory groups only. A multimodal session.h5 holds them under
             # its append group (e.g. jts/T_model_origin_mand_landmark_t).
             group_names = hlp.find_trajectory_groups(f)
             if not group_names:
@@ -99,7 +99,7 @@ class JawMotionVisualizer:
                 if n_missing:
                     logger.warning(f"{group_name}: {n_missing} frames without a pose are shown as gaps")
 
-                # Time axis: acquisition time, else source frame, else row index
+                # Time of each row from the acquisition time, else the source frame, else the row index
                 sample_rate = group.attrs.get('sample_rate', 1.0)
                 t_us = group['t_master_us'][()] if 't_master_us' in group else None  # type: ignore
                 frames = group['source_frame'][()] if 'source_frame' in group else None  # type: ignore

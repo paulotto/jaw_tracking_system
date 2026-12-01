@@ -904,8 +904,8 @@ def save_transformation_to_csv(
     """
     Save transformation matrices to CSV file.
 
-    Format: a ``#`` header naming the columns and the translation unit, then
-    ``[tx, ty, tz, qw, qx, qy, qz]`` per row. Translations are multiplied by
+    The file starts with a ``#`` header naming the columns and the translation
+    unit, followed by ``[tx, ty, tz, qw, qx, qy, qz]`` per row. Translations are multiplied by
     ``scale_factor``. Pass the same ``output.scale_factor`` and ``unit`` as the
     HDF5 export so both files agree. The quaternions keep one sign along the
     file. Rows without a pose are written as NaN.
@@ -1032,7 +1032,7 @@ def store_transformations(
         filename.parent.mkdir(parents=True, exist_ok=True)
     elif not filename.exists():
         raise FileNotFoundError(
-            f"Cannot append JTS output: file does not exist: {filename}"
+            f"Cannot append the JTS output to {filename}, the file does not exist"
         )
 
     if metadata is not None and len(metadata) != len(T_t_list):
@@ -1064,7 +1064,7 @@ def store_transformations(
         if parent_group:
             parent_group = parent_group.strip("/")
             if parent_group in f and "jts_version" in f[parent_group].attrs:
-                # Output of an earlier JTS run (e.g. with smoothing on): drop all of it.
+                # The output of an earlier JTS run (e.g. with smoothing on) is dropped as a whole.
                 logger.info(f"Replacing the earlier JTS output in {filename}:/{parent_group}")
                 del f[parent_group]
             if parent_group in f:
@@ -1252,7 +1252,7 @@ def derivative_time_axis(
             return None
         idx = np.arange(n, dtype=np.float64)
         filled = np.interp(idx, idx[ok], values[ok])
-        # Synthetic rows before the first or after the last real row: nominal spacing.
+        # Synthetic rows before the first or after the last real row get the nominal spacing.
         first, last = np.flatnonzero(ok)[[0, -1]]
         filled[:first] = values[first] - step * (first - idx[:first])
         filled[last + 1:] = values[last] + step * (idx[last + 1:] - last)
@@ -2190,7 +2190,7 @@ def compare_hdf5_trajectories(
             )
             continue
 
-        # Time vector: acquisition time, else source frame, else row index
+        # Time of each row from the acquisition time, else the source frame, else the row index
         fd = group_data.get("frame_data", {})
         time, _basis = derivative_time_axis(
             len(plot_data), group_data["sample_rate"], fd.get("t_master_us"), fd.get("source_frame")
@@ -2539,8 +2539,8 @@ def split_hdf5_by_sub_experiments(
                 frame_data = group_data.get("frame_data", {})
                 source_frame = frame_data.get("source_frame")
 
-                # Rows of each interval (inclusive ends): through source_frame
-                # when the file has it, else row numbers (after frame_offset).
+                # Rows of each interval (inclusive ends), selected through source_frame
+                # when the file has it, else by row number (after frame_offset).
                 extracted_rows = []
                 if source_frame is not None:
                     for start, end in source_intervals:

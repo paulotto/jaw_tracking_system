@@ -359,7 +359,7 @@ def test_append_jts_group_into_session(tmp_path):
 
 
 def test_save_hdf5_results_appends_when_configured(tmp_path, monkeypatch):
-    """JawMotionAnalysis._save_hdf5_results honours output.hdf5_append_group."""
+    """JawMotionAnalysis._save_hdf5_results honors output.hdf5_append_group."""
     path = tmp_path / "session.h5"
     _write_multimodal_session(path, n_frames=8, frame_rate=60.0)
 
@@ -397,7 +397,7 @@ def test_save_hdf5_results_appends_when_configured(tmp_path, monkeypatch):
 
 
 def test_standalone_bodies_of_different_length(tmp_path, caplog):
-    """bodies/ of different length (and a longer t_master_us): common rows with a warning."""
+    """Bodies of different length (and a longer t_master_us) keep their common rows, with a warning."""
     import logging
 
     p = tmp_path / "rec.h5"

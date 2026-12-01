@@ -1,4 +1,4 @@
-"""ArUco adapter: schema-version check and time-correct frame placement."""
+"""Schema-version check and time-correct frame placement of the ArUco adapter."""
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
@@ -103,7 +103,7 @@ def test_dropped_frames_become_nan_on_trigger_grid(tmp_path, kw):
     mp = data.rigid_bodies["MP"].positions
     assert np.isnan(mp[list(DROPPED)]).all()
     assert np.isfinite(mp[keep]).all()
-    # Frame k sits at trigger k: x = 30 mm/s * (t_k - t_0).
+    # Frame k sits at trigger k, so x = 30 mm/s * (t_k - t_0).
     np.testing.assert_allclose(mp[keep, 0], (trig_t[keep] - trig_t[0]) * 30e-6, atol=1e-3)
     # Holes carry the nominal trigger time (period from 30 Hz config: +-20 us).
     np.testing.assert_allclose(data.timestamps["t_master_us"], trig_t, atol=25)
@@ -126,7 +126,7 @@ def test_frame_intervals_span_real_time(tmp_path):
 
 
 def test_legacy_rows_without_timestamps_keep_row_layout(tmp_path):
-    """No /optical/t_master_us: nothing to place, frames stay row-indexed."""
+    """Without /optical/t_master_us there is nothing to place, frames stay row-indexed."""
     path = tmp_path / "s.h5"
     _write_optical(path, np.arange(5) * PERIOD_US)
     with h5py.File(path, "a") as f:
@@ -162,7 +162,7 @@ def test_connected_intervals_carry_source_frames(tmp_path):
 
 
 def test_rows_off_by_part_of_a_period_do_not_bias_the_estimated_period(tmp_path):
-    """No trigger information: one early and one late row leave the period exact."""
+    """Without trigger information, one early and one late row leave the period exact."""
     t = np.arange(20) * 10_000
     t[5] += 4_900
     t[6] -= 4_900
@@ -228,7 +228,7 @@ def _rows_on_grid(n, period, drop, jitter, seed=0):
     (3000, 5000.0, 0.10, 250.0),     # 15 s at 200 Hz, 10 % dropped, +-5 % stamp jitter
 ], ids=["30Hz_30min_rounded", "200Hz_jitter"])
 def test_period_fit_without_trigger_information(tmp_path, n, period, drop, jitter):
-    """No /triggers and no rate: every row lands on its frame of the grid.
+    """Without /triggers and without a rate, every row lands on its frame of the grid.
 
     The median step of rounded or jittered stamps is off by more than 1/(2N)
     of a period, which shifted most rows of a long recording by one frame.
@@ -244,7 +244,7 @@ def test_period_fit_without_trigger_information(tmp_path, n, period, drop, jitte
 
 @pytest.mark.parametrize("where", ["triggers_rate_hz", "mcu_config"])
 def test_nominal_rate_is_fitted_to_the_rows(tmp_path, where):
-    """A nominal 30 Hz (33333.33 us) against real triggers at 33333 us: no drift."""
+    """A nominal 30 Hz (33333.33 us) against real triggers at 33333 us does not drift."""
     n = 60000
     keep = np.setdiff1d(np.arange(n), np.arange(100, n, 997))
     path = tmp_path / "s.h5"

@@ -244,7 +244,7 @@ class ArucoCameraData:
     def _parse_optical(self, f: h5py.File) -> None:
         """Convert multimodal ``/optical/pose_*`` datasets into RigidBodies.
 
-        A multimodal session stores one row per *processed* frame: dropped camera
+        A multimodal session stores one row per *processed* frame. Dropped camera
         frames are absent rows, not NaN rows, so row index is not time. Rows
         are therefore placed on the trigger grid (frame ``k`` = trigger at
         ``t0 + k * period``, ``t0`` = first optical row, period from
@@ -599,7 +599,7 @@ def _session_period_us(f: h5py.File, t_rows: np.ndarray) -> Tuple[Optional[float
 
 
 def _trigger_grid(f: h5py.File, t_rows: np.ndarray) -> Optional[Tuple[np.ndarray, float]]:
-    """``(row_frame, period_us)``: grid index per optical row (-1 = dropped).
+    """``(row_frame, period_us)``, the grid index of each optical row (-1 = dropped).
 
     With a measured trigger period, ``row_frame = round((t - t_rows[0]) / period)``.
     Otherwise period and frame numbers come from :func:`_fit_grid`. Rows more

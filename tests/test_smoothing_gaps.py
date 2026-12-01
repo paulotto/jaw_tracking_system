@@ -1,4 +1,4 @@
-"""TransformationFilter with tracking holes: smooth each finite run, keep NaN."""
+"""TransformationFilter with tracking holes smooths each finite run and keeps NaN."""
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
@@ -50,7 +50,7 @@ def _noisy_line(n, seed=1):
 
 
 def test_short_gap_free_trajectory_is_smoothed_like_a_short_run():
-    """Shorter than the window: same result as the same run followed by a gap."""
+    """A trajectory shorter than the window gives the result of the same run followed by a gap."""
     f = TransformationFilter(window_length=11, poly_order=3)
     T = _noisy_line(7)
     gappy = np.concatenate([T, np.full((1, 4, 4), np.nan)])

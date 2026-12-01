@@ -29,7 +29,7 @@ from .synthetic_qtm import jaw_bodies, point_ct_at, write_qtm_mat
 TEMPLATE = Path(__file__).resolve().parents[1] / "config" / "config.json"
 N_FRAMES = 27500  # the template intervals end at frame 27000
 
-# Landmarks in the body frames: incisor, left and right first molar.
+# Landmarks in the body frames (incisor, left and right first molar).
 MAND_POINTS = np.array([[0.0, -10.0, 25.0], [22.0, -5.0, 0.0], [-22.0, -5.0, 0.0]])
 MAX_POINTS = np.array([[0.0, -120.0, 70.0], [24.0, -116.0, 43.0], [-24.0, -116.0, 43.0]])
 
@@ -109,8 +109,8 @@ def _record_show_and_tex(monkeypatch):
 
 
 def test_cli_honors_show_plots_and_use_tex_font(monkeypatch, tmp_path):
-    """show_plots false: no figure is shown, the saved plots are still written.
-    use_tex_font true: the plots use LaTeX fonts.
+    """With show_plots false no figure is shown, and the saved plots are still written.
+    With use_tex_font true the plots use LaTeX fonts.
     """
     import matplotlib.pyplot as plt
 

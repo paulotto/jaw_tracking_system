@@ -1,4 +1,4 @@
-"""MultiIntervalProcessor: NaN poses at a phase boundary must not abort a run."""
+"""NaN poses at a phase boundary must not abort a run of the MultiIntervalProcessor."""
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
@@ -73,7 +73,7 @@ def test_bridge_poses_match_their_place_in_time():
 
 
 def test_bridge_without_nan_edges_unchanged():
-    """Finite interval ends: the bridge is evenly spaced between them, as before."""
+    """With finite interval ends the bridge is evenly spaced between them, as before."""
     a, b = _track(0, 10), _track(20, 10)
     data = {0: a, 20: b}
     proc = MultiIntervalProcessor(InterpolationMethod.LINEAR, transition_frames=4)

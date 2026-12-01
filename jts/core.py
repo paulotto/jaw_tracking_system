@@ -149,8 +149,8 @@ class MultiIntervalProcessor:
         """
         self.interpolation_method = interpolation_method
         self.transition_frames = transition_frames
-        # After process_intervals(): source frame index of every output row,
-        # -1 for synthetic transition frames (so exports can carry real time).
+        # Set by process_intervals() to the source frame index of every output
+        # row, -1 for synthetic transition frames (so exports can carry real time).
         self.source_frames: Optional[np.ndarray] = None
 
         logger.info(f"Initialized MultiIntervalProcessor with {interpolation_method.value} interpolation")
@@ -310,7 +310,7 @@ class MultiIntervalProcessor:
         rot_start = T_start[:3, :3]
         rot_end = T_end[:3, :3]
 
-        # Interior points only: t=0 and t=1 are the real endpoint frames.
+        # Interior points only, because t=0 and t=1 are the real endpoint frames.
         t = np.linspace(0, 1, num_frames + 2)[1:-1]
         if pose_frames is not None and pose_frames != (frame_start, frame_end):
             row_frames = frame_start + t * (frame_end - frame_start)
@@ -1622,7 +1622,7 @@ class JawMotionAnalysis:
             logger.warning("⚠ No trajectories available for HDF5 export")
 
     def _export_frame_sets(self) -> Dict[str, np.ndarray]:
-        """Per-row datasets for an exported group: time, source frame, validity.
+        """Per-row datasets for an exported group (time, source frame, validity).
 
         ``valid`` marks rows backed by a measured pose (finite raw pose on a real
         frame). Synthetic transition frames and tracking holes are ``False``.

@@ -199,7 +199,7 @@ class JawMotionPrecisionAnalyzer:
         logger.info(f"Loading data from: {filename}")
 
         with h5py.File(filename, 'r') as f:
-            # Trajectory group: the named one, else the first one in the file or
+            # The named trajectory group, else the first one in the file or
             # under the named parent group (e.g. "jts" of a session.h5)
             group_names = hlp.find_trajectory_groups(f, group_name)
             if not group_names:

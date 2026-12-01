@@ -1,4 +1,4 @@
-"""Export units: derivatives per second in the stored unit, CSV == HDF5."""
+"""Export units, derivatives per second in the stored unit and CSV == HDF5."""
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
@@ -57,7 +57,7 @@ def test_derivatives_use_master_time_across_gaps(tmp_path):
     t_s = k / RATE
     t_us = 1e9 + t_s * 1e6
     t_us_marked = t_us.copy()
-    t_us_marked[20] = np.nan  # a synthetic row: time interpolated
+    t_us_marked[20] = np.nan  # a synthetic row, its time is interpolated
     T = _constant_velocity(t_s)
     T[20, 0, 3] = 0.5 * (T[19, 0, 3] + T[21, 0, 3])
     _store(tmp_path / "b.h5", T, {"t_master_us": t_us_marked})
@@ -76,7 +76,7 @@ def test_dropped_frames_make_only_their_own_rows_nan(tmp_path):
     T[100:102] = np.nan  # a two-frame hole
     T[150] = T[151] = np.nan
     T[152] = np.nan
-    T[154] = np.nan  # frame 153 is a run of a single row: no derivative
+    T[154] = np.nan  # frame 153 is a run of a single row without a derivative
     _store(tmp_path / "d.h5", T, {"t_master_us": t_s * 1e6})
     missing = ~np.isfinite(T[:, 0, 3])
     with h5py.File(tmp_path / "d.h5", "r") as f:
@@ -147,7 +147,7 @@ def test_csv_matches_hdf5_units(tmp_path, monkeypatch):
 
 
 def test_derivatives_use_source_frames_without_master_time(tmp_path):
-    """Connected intervals of a source without timestamps (Qualisys): two
+    """Connected intervals of a source without timestamps (Qualisys). Two
     bridge rows span 90 missing frames. ``source_frame / sample_rate`` gives
     12 mm/s there, the row index would give 45 times that.
     """
@@ -173,7 +173,7 @@ def test_derivative_time_axis_bases():
     t, basis = hlp.derivative_time_axis(3, 10.0)
     assert basis == "sample_rate"
     np.testing.assert_allclose(t, [0.0, 0.1, 0.2])
-    # Not increasing (e.g. intervals listed out of order): fall back to the row index.
+    # Times that do not increase (e.g. intervals listed out of order) fall back to the row index.
     t, basis = hlp.derivative_time_axis(3, 10.0, source_frame=np.array([7, 3, 4]))
     assert basis == "sample_rate"
 

@@ -249,7 +249,7 @@ def test_split_writes_no_file_for_a_sub_experiment_without_frames(tmp_path, capl
 
 
 def test_plot_trajectories_without_font_sizes():
-    """No axes_label_fontsize (a config without plot_style): the label padding uses
+    """Without axes_label_fontsize (a config without plot_style), the label padding uses
     the matplotlib default size instead of failing on None.
     """
     import matplotlib.pyplot as plt
@@ -284,7 +284,7 @@ def test_split_of_an_export_with_sample_rate_zero(tmp_path):
 
 
 def test_split_and_export_without_any_time_are_per_frame(tmp_path):
-    """No valid sample rate and no t_master_us: derivatives per frame, duration NaN."""
+    """Without a valid sample rate and t_master_us, the derivatives are per frame and the duration is NaN."""
     path = tmp_path / "jaw_motion.h5"
     _export_with_rate(path, 0.0, {"source_frame": np.arange(30)}, scale_factor=0.001, unit="m")
     with h5py.File(path, "r") as f:

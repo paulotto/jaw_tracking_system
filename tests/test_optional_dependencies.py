@@ -1,5 +1,5 @@
 """
-Optional dependencies: the error for a missing package names the extra.
+The error for a missing optional package names the extra that installs it.
 
 plotly and kaleido come with ``jaw-tracking-system[viz]``, qtm-rt with
 ``jaw-tracking-system[streaming]``. The missing package is simulated by a
