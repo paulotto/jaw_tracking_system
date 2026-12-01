@@ -157,7 +157,7 @@ class ArucoCameraData:
         if self.schema_version and _schema_major(self.schema_version) not in _SUPPORTED_SCHEMA_MAJOR:
             logger.warning(
                 f"Tracking session schema version {self.schema_version!r} is not in "
-                f"supported set {SUPPORTED_SCHEMA_VERSIONS}; attempting to load anyway."
+                f"supported set {SUPPORTED_SCHEMA_VERSIONS}, attempting to load anyway."
             )
 
         self.rig_id = _as_str(meta.get("rig_id", ""))
@@ -172,7 +172,7 @@ class ArucoCameraData:
 
         if self.units_position != "mm":
             logger.warning(
-                f"Tracking session position unit is {self.units_position!r}; "
+                f"Tracking session position unit is {self.units_position!r}, but "
                 f"JTS expects millimeters. Values are used as-is."
             )
 
@@ -222,7 +222,7 @@ class ArucoCameraData:
         are therefore placed on the trigger grid (frame ``k`` = trigger at
         ``t0 + k * period``, ``t0`` = first optical row, period from
         ``/triggers``, else ``/triggers@rate_hz``, else ``meta.mcu_config_json``,
-        else estimated from the rows); holes become NaN poses, exactly like a
+        else estimated from the rows). Holes become NaN poses, exactly like a
         Qualisys frame without a lock. Frame indices in the JTS config refer
         to this grid.
         """
@@ -312,7 +312,7 @@ class ArucoCameraData:
 
         if self.frame_rate <= 0.0:
             logger.warning(
-                "Could not determine frame_rate_hz for multimodal /optical/; "
+                "Could not determine frame_rate_hz for multimodal /optical/, the "
                 "downstream HDF5 export may fail until sample rate is known."
             )
 
@@ -322,7 +322,7 @@ class ArucoCameraData:
         elif self.frames != max_frames:
             logger.warning(
                 f"meta/n_frames ({self.frames}) disagrees with body frame count "
-                f"({max_frames}); using {max_frames}."
+                f"({max_frames}), using {max_frames}."
             )
             self.frames = max_frames
 
@@ -429,7 +429,7 @@ class ArucoCameraMotionCaptureData(MotionCaptureData):
         return qtm.T_from_rigid_body(self.rigid_bodies[body_name], frame_tuple)
 
     def frame_times_us(self, frames: np.ndarray) -> Optional[np.ndarray]:
-        """Master-clock time (µs) of each frame index; NaN for ``-1`` (synthetic)."""
+        """Master-clock time (µs) of each frame index, NaN for ``-1`` (synthetic)."""
         if self.aruco_data is None:
             return None
         t = self.aruco_data.timestamps.get("t_master_us")
@@ -538,7 +538,7 @@ def _trigger_grid(f: h5py.File, t_rows: np.ndarray) -> Optional[Tuple[np.ndarray
     """
     t = np.asarray(t_rows, dtype=np.float64)
     if t.size < 2 or not np.isfinite(t).all() or np.any(np.diff(t) < 0):
-        logger.warning("optical t_master_us is not finite and sorted; frames stay row-indexed")
+        logger.warning("optical t_master_us is not finite and sorted, frames stay row-indexed")
         return None
     period = _session_period_us(f, t)
     if not period or period <= 0.0:
@@ -547,12 +547,12 @@ def _trigger_grid(f: h5py.File, t_rows: np.ndarray) -> Optional[Tuple[np.ndarray
     if row_frame[-1] + 1 > 20 * t.size + 1000:
         logger.warning(
             f"trigger grid would have {row_frame[-1] + 1} frames for {t.size} optical "
-            f"rows (period {period:.1f} us); frames stay row-indexed"
+            f"rows (period {period:.1f} us), frames stay row-indexed"
         )
         return None
     dup = np.flatnonzero(np.diff(row_frame) == 0) + 1
     if dup.size:
-        logger.warning(f"{dup.size} optical rows share a trigger slot; keeping the first")
+        logger.warning(f"{dup.size} optical rows share a trigger slot, keeping the first")
         row_frame[dup] = -1
     return row_frame, float(period)
 
@@ -574,7 +574,7 @@ def _frame_rate_from_t_master_us(t_us: np.ndarray) -> float:
 
 
 def _schema_major(version: str) -> Optional[int]:
-    """Major number of ``"1"``, ``"1.0"``, ``"1.2"`` …; ``None`` if unparsable."""
+    """Major number of ``"1"``, ``"1.0"``, ``"1.2"`` and so on, ``None`` if unparsable."""
     try:
         return int(str(version).strip().split(".")[0])
     except ValueError:

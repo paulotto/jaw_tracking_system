@@ -95,7 +95,7 @@ def test_quaternion_sign_flip_does_not_spike():
         c, s = np.cos(a), np.sin(a)
         T[i, :3, :3] = [[c, -s, 0], [s, c, 0], [0, 0, 1]]
     _trans, rot = hlp.compute_derivatives(T, True, 1, time_s=np.arange(20) / RATE)
-    # |dq/dt| = omega / 2 for a steady rotation; no +-2 jumps.
+    # |dq/dt| = omega / 2 for a steady rotation, without +-2 jumps.
     omega = (ang[1] - ang[0]) * RATE
     np.testing.assert_allclose(np.linalg.norm(rot[0], axis=1), omega / 2, rtol=1e-3)
 

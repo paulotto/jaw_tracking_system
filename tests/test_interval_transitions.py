@@ -38,7 +38,7 @@ def test_nan_at_boundary_uses_nearest_finite_frames():
     assert np.isfinite(bridge).all()
     # Bridge runs between the last finite pose (x=7) and the first finite (x=21).
     assert 7.0 < bridge[0, 0, 3] < bridge[-1, 0, 3] < 21.0
-    # Measured NaN frames stay NaN; they are not papered over.
+    # Measured NaN frames stay NaN. They are not papered over.
     assert np.isnan(T[8:10]).all() and np.isnan(T[14]).all()
     np.testing.assert_array_equal(proc.source_frames[10:14], -1)
 

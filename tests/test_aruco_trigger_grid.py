@@ -24,7 +24,7 @@ def _write_optical(path, t_us, *, schema_version=1, triggers=None, rate_hz=None,
                    nan_rows=()):
     """Multimodal session with one /optical row per ``t_us`` entry.
 
-    MP moves along X at 30 mm/s so position encodes time; ``triggers`` is an
+    MP moves along X at 30 mm/s so position encodes time. ``triggers`` is an
     optional ``(t_master_us, trigger_id)`` pair written to ``/triggers``.
     """
     t_us = np.asarray(t_us, dtype=np.uint64)

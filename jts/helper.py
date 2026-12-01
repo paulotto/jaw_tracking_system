@@ -958,7 +958,7 @@ def store_transformations(
         unit: Unit of translations (default: 'mm')
         group_names: Optional list of group names for each transformation set
         config: Optional configuration dictionary to store as JSON at file and group level
-        mode: ``"w"`` creates/overwrites the file; ``"a"`` appends into an existing
+        mode: ``"w"`` creates or overwrites the file, ``"a"`` appends into an existing
             file (e.g. multimodal ``session.h5``) without destroying other groups
         parent_group: Optional parent path (e.g. ``"jts"``) under which trajectory
             groups are written. In append mode a parent group that JTS wrote
@@ -1194,7 +1194,7 @@ def derivative_time_axis(
 
     if not valid_rate:
         logger.warning(
-            f"No valid sample rate ({sample_rate!r}); derivatives use 1 s per frame"
+            f"No valid sample rate ({sample_rate!r}), derivatives use 1 s per frame"
         )
 
     if source_frame is not None:
@@ -1247,7 +1247,7 @@ def compute_derivatives(
         rot_as_quaternion: If True, compute rotational derivatives as quaternions
             (sign-continuous, so q -> -q flips do not produce spikes)
         derivative_order: Maximum derivative order to compute
-        time_s: Optional (N,) sample times in seconds; derivatives are then per
+        time_s: Optional (N,) sample times in seconds. Derivatives are then per
             second. ``None`` keeps per-sample differences.
         scale_factor: Factor applied to translations before differentiating
             (the same ``scale_factor`` the export applies to ``translations``)

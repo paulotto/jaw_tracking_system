@@ -210,7 +210,7 @@ def test_config_unit_and_scale_factor(monkeypatch):
 def test_save_hdf5_results_passes_append_kwargs(monkeypatch, tmp_path):
     """Append-group config is forwarded to store_transformations."""
     session = tmp_path / "session.h5"
-    session.write_bytes(b"")  # path only; store is mocked
+    session.write_bytes(b"")  # path only, the store is mocked
 
     config = {
         "data_source": {"type": "aruco_camera", "filename": str(session)},

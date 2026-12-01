@@ -219,7 +219,7 @@ class MultiIntervalProcessor:
             if i > 0:
                 # Bridge the frames missing between the previous interval's last
                 # frame and this interval's first (inclusive ends) with synthetic
-                # poses; both real endpoint frames are kept unchanged. A lost lock
+                # poses. Both real endpoint frames are kept unchanged. A lost lock
                 # at a phase edge leaves NaN there, so interpolate between the
                 # nearest finite poses on each side (Slerp cannot take NaN).
                 prev_interval, prev_transforms = interval_data[i - 1]
@@ -228,7 +228,7 @@ class MultiIntervalProcessor:
                 if k_prev is None or k_next is None:
                     logger.warning(
                         f"No finite pose on one side of the {prev_interval.name}->{interval.name} "
-                        f"boundary; intervals joined without a transition"
+                        f"boundary, intervals joined without a transition"
                     )
                     transition = []
                 else:
@@ -618,7 +618,7 @@ class JawMotionAnalysis:
         self.sub_experiment_trajectories = None
 
         # Source frame of every trajectory row (-1 = synthetic transition frame),
-        # set by compute_relative_motion(); maps rows back to acquisition time.
+        # set by compute_relative_motion(). It maps rows back to acquisition time.
         self.source_frames: Optional[np.ndarray] = None
         self.sub_experiment_source_frames: Dict[str, np.ndarray] = {}
         # Extra per-frame datasets (name -> (N,) array) written next to each
@@ -1066,7 +1066,7 @@ class JawMotionAnalysis:
 
     def frame_times_us(self, source_frames: Optional[np.ndarray] = None) -> Optional[np.ndarray]:
         """
-        Acquisition time (µs) of each trajectory row; NaN for synthetic rows.
+        Acquisition time (µs) of each trajectory row, NaN for synthetic rows.
 
         Args:
             source_frames: Frame indices (default: the main trajectory's).
@@ -1107,7 +1107,7 @@ class JawMotionAnalysis:
             if arr.shape[:1] == (n,):
                 out[key] = arr
             else:
-                logger.warning(f"frame dataset '{key}' has {arr.shape[:1]} rows, trajectory {n}; skipped")
+                logger.warning(f"frame dataset '{key}' has {arr.shape[:1]} rows, trajectory {n}, skipped")
         return out
 
     def transform_to_ref_markers_coordinates(self) -> np.ndarray:
@@ -1559,7 +1559,7 @@ class JawMotionAnalysis:
         """Per-row datasets for an exported group: time, source frame, validity.
 
         ``valid`` marks rows backed by a measured pose (finite raw pose on a real
-        frame); synthetic transition frames and tracking holes are ``False``.
+        frame). Synthetic transition frames and tracking holes are ``False``.
         """
         raw = self.trajectories['T_model_origin_mand_landmark_t']
         if raw is None:

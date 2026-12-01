@@ -135,7 +135,7 @@ def test_plotly_3d_frames_with_gaps(tmp_path):
     viz = _viewer(tmp_path)
     fig3d = viz.plot_trajectory_3d(show_frames=True, frame_step=4)
     cones = [t for t in fig3d.data if t.type == "cone"]
-    assert len(cones) == 3 * 5  # rows 0, 4, 8 have no pose; 12..28 do
+    assert len(cones) == 3 * 5  # rows 0, 4, 8 have no pose, 12..28 do
     for trace in cones:
         assert np.isfinite([trace.x[0], trace.u[0], trace.sizeref]).all()
     assert fig3d.data[1].x[0] == viz.data["g"]["translations"][1, 0]  # start = first pose

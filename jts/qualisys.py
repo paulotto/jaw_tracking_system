@@ -205,7 +205,7 @@ class QualysisData:
         origin = np.mean(points, axis=0) if origin_index == -1 else points[origin_index]
 
         # Center points and compute PCA. Imported here so loading data and the
-        # rest of JTS work without scikit-learn; only calibration needs it.
+        # rest of JTS work without scikit-learn. Only the calibration needs it.
         from sklearn.decomposition import PCA
 
         centered_points = points - origin
