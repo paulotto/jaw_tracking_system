@@ -119,3 +119,58 @@ def test_precision_analysis_loads_gaps(tmp_path):
     assert rate == RATE
     assert np.isnan(loaded[4, :3, :3]).all()
     np.testing.assert_allclose(loaded[6, :3, :3], T[6, :3, :3], atol=1e-12)
+
+
+def _viewer(tmp_path):
+    import pytest
+    pytest.importorskip("plotly")
+    from jts.plotly_visualization import JawMotionVisualizer
+
+    _gap_file(tmp_path / "g.h5")
+    return JawMotionVisualizer(tmp_path / "g.h5")
+
+
+def test_plotly_3d_frames_with_gaps(tmp_path):
+    """Coordinate-frame glyphs only at frames with a pose, finite sizes."""
+    viz = _viewer(tmp_path)
+    fig3d = viz.plot_trajectory_3d(show_frames=True, frame_step=4)
+    cones = [t for t in fig3d.data if t.type == "cone"]
+    assert len(cones) == 3 * 5  # rows 0, 4, 8 have no pose; 12..28 do
+    for trace in cones:
+        assert np.isfinite([trace.x[0], trace.u[0], trace.sizeref]).all()
+    assert fig3d.data[1].x[0] == viz.data["g"]["translations"][1, 0]  # start = first pose
+
+
+def test_plotly_rotation_traces_keep_gaps(tmp_path):
+    """Frames without a pose are gaps in the rotation traces, not identity rotations."""
+    viz = _viewer(tmp_path)
+    assert np.isnan(viz.data["g"]["rotations"][4]).all()
+    roll = viz.plot_components_2d().data[3]
+    assert np.isnan(roll.y[4]) and np.isfinite(roll.y[6])
+
+
+def test_plotly_2d_time_axis_from_source_frames(tmp_path):
+    """30 missing source frames between rows 9 and 12 show on the time axis."""
+    viz = _viewer(tmp_path)
+    assert viz.data["g"]["time_basis"] == "source_frame"
+    trace = viz.plot_components_2d(components=["translation"]).data[0]
+    np.testing.assert_allclose(trace.x[12] - trace.x[9], (40 - 9) / RATE)
+
+
+def test_plotly_static_export_without_chrome(tmp_path, monkeypatch):
+    """Without Chrome, Kaleido fails and matplotlib writes the file, also SVG."""
+    import pytest
+    viz = _viewer(tmp_path)
+    pytest.importorskip("kaleido")
+    fig2d = viz.plot_components_2d()
+    fig3d = viz.plot_trajectory_3d(show_frames=False)
+
+    def _no_chrome(*args, **kwargs):
+        raise RuntimeError("Kaleido requires Google Chrome to be installed")
+
+    monkeypatch.setattr(type(fig2d), "write_image", _no_chrome)
+    for fig, name in ((fig2d, "c"), (fig3d, "d")):
+        for fmt in ("svg", "png"):
+            viz.export_for_latex(fig, tmp_path / f"{name}.{fmt}", format=fmt)
+            assert (tmp_path / f"{name}.{fmt}").stat().st_size > 0
+    assert "<svg" in (tmp_path / "d.svg").read_text()

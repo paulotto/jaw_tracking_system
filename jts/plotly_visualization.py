@@ -31,7 +31,6 @@ from typing import Dict, List, Optional, Union
 
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
-from scipy.spatial.transform import Rotation as R
 
 # Import the helper module for logger setup
 from . import helper as hlp
@@ -82,32 +81,32 @@ class JawMotionVisualizer:
                 # Load translations
                 translations = group['translations'][:]  # type: ignore
 
-                # Load rotations (quaternions or matrices)
+                # Load rotations (quaternions or matrices). Frames without a pose
+                # (NaN or zero-norm quaternion) stay NaN, so the plotted traces
+                # show a gap there instead of a made-up identity rotation.
                 rotations_data = group['rotations'][:]  # type: ignore
                 if rotations_data.shape[1] == 4:  # Quaternions  # type: ignore
-                    # Stored scalar-first (w, x, y, z); SciPy wants scalar-last.
-                    # Gap frames are NaN; a zero-norm quaternion is not a rotation.
-                    quat_xyzw = np.asarray(rotations_data, dtype=np.float64)[:, [1, 2, 3, 0]]
-                    norm = np.linalg.norm(np.nan_to_num(quat_xyzw), axis=1)
-                    bad = ~np.isfinite(quat_xyzw).all(axis=1) | (norm < 1e-12)
-                    if bad.any():
-                        logger.warning(
-                            "%s: %d invalid quaternions replaced with identity",
-                            group_name,
-                            int(bad.sum()),
-                        )
-                        quat_xyzw = quat_xyzw.copy()
-                        quat_xyzw[bad] = (0.0, 0.0, 0.0, 1.0)
-                    rotations = R.from_quat(quat_xyzw).as_matrix()
+                    rotations = hlp.quaternions_to_rotations(rotations_data)
                 else:  # Already rotation matrices
-                    rotations = rotations_data
+                    rotations = np.asarray(rotations_data, dtype=np.float64)
+                n_missing = int((~np.isfinite(rotations).reshape(len(rotations), -1).all(axis=1)).sum())
+                if n_missing:
+                    logger.warning(f"{group_name}: {n_missing} frames without a pose are shown as gaps")
+
+                # Time axis: acquisition time, else source frame, else row index
+                sample_rate = group.attrs.get('sample_rate', 1.0)
+                t_us = group['t_master_us'][()] if 't_master_us' in group else None  # type: ignore
+                frames = group['source_frame'][()] if 'source_frame' in group else None  # type: ignore
+                time_s, time_basis = hlp.derivative_time_axis(len(translations), sample_rate, t_us, frames)
 
                 # Store data
                 self.data[group_name] = {
                     'translations': translations,
                     'rotations': rotations,
-                    'sample_rate': group.attrs.get('sample_rate', 1.0),
-                    'unit': group.attrs.get('unit', 'mm')
+                    'sample_rate': sample_rate,
+                    'unit': group.attrs.get('unit', 'mm'),
+                    'time_s': time_s,
+                    'time_basis': time_basis,
                 }
 
                 # Store metadata
@@ -160,8 +159,9 @@ class JawMotionVisualizer:
 
         if all_positions:
             all_positions = np.vstack(all_positions)
-            trajectory_extent = np.ptp(all_positions, axis=0).max()
-            arrow_length = trajectory_extent * frame_scale
+            finite = all_positions[np.isfinite(all_positions).all(axis=1)]
+            trajectory_extent = float(np.ptp(finite, axis=0).max()) if len(finite) else 0.0
+            arrow_length = (trajectory_extent or 1.0) * frame_scale
         else:
             arrow_length = 10.0
 
@@ -174,6 +174,12 @@ class JawMotionVisualizer:
             color = colors[idx % len(colors)]
             translations = self.data[name]['translations']
             rotations = self.data[name]['rotations']
+            # First and last frame with a pose (NaN rows break the line)
+            posed = np.flatnonzero(
+                np.isfinite(translations).all(axis=1)
+                & np.isfinite(rotations).reshape(len(rotations), -1).all(axis=1)
+            )
+            first, last = (posed[0], posed[-1]) if posed.size else (0, len(translations) - 1)
 
             # Main trajectory line
             fig.add_trace(go.Scatter3d(
@@ -195,9 +201,9 @@ class JawMotionVisualizer:
 
             # Add start and end markers
             fig.add_trace(go.Scatter3d(
-                x=[translations[0, 0]],
-                y=[translations[0, 1]],
-                z=[translations[0, 2]],
+                x=[translations[first, 0]],
+                y=[translations[first, 1]],
+                z=[translations[first, 2]],
                 mode='markers',
                 name=f'{name} (start)',
                 marker=dict(
@@ -209,9 +215,9 @@ class JawMotionVisualizer:
             ))
 
             fig.add_trace(go.Scatter3d(
-                x=[translations[-1, 0]],
-                y=[translations[-1, 1]],
-                z=[translations[-1, 2]],
+                x=[translations[last, 0]],
+                y=[translations[last, 1]],
+                z=[translations[last, 2]],
                 mode='markers',
                 name=f'{name} (end)',
                 marker=dict(
@@ -234,6 +240,8 @@ class JawMotionVisualizer:
                 for frame_idx in frame_indices:
                     pos = translations[frame_idx]
                     rot = rotations[frame_idx]
+                    if not (np.isfinite(pos).all() and np.isfinite(rot).all()):
+                        continue  # no pose in this frame
 
                     # Draw coordinate axes
                     for axis_idx, (axis_color, axis_name) in enumerate(zip(axis_colors, axis_names)):
@@ -356,9 +364,7 @@ class JawMotionVisualizer:
 
             color = colors[idx % len(colors)]
             data = self.data[name]
-            sample_rate = data['sample_rate']
-            n_frames = len(data['translations'])
-            time = np.arange(n_frames) / sample_rate
+            time = data['time_s']
 
             row = 1
 
@@ -381,11 +387,8 @@ class JawMotionVisualizer:
 
             # Plot rotation components
             if 'rotation' in components:
-                # Convert to Euler angles
-                euler_angles = np.array([
-                    R.from_matrix(data['rotations'][i]).as_euler('xyz', degrees=True)
-                    for i in range(n_frames)
-                ])
+                # Convert to Euler angles (NaN where there is no pose)
+                euler_angles = hlp._rotations_to(data['rotations'], "euler")
 
                 for i, axis in enumerate(['Roll', 'Pitch', 'Yaw']):
                     fig.add_trace(
@@ -492,8 +495,8 @@ class JawMotionVisualizer:
                 )
             )
 
-            # Coordinate frame
-            if show_frames:
+            # Coordinate frame (none in frames without a pose)
+            if show_frames and np.isfinite(translations[i]).all() and np.isfinite(rotations[i]).all():
                 pos = translations[i]
                 rot = rotations[i]
                 arrow_length = 20  # Adjust as needed
@@ -683,8 +686,6 @@ class JawMotionVisualizer:
             fig.write_image(output_path, format=format, width=width, height=height, scale=scale)
         except Exception as exc:
             if "Chrome" not in str(exc) and "chrome" not in str(exc):
-                raise
-            if format == 'svg':
                 raise
             logger.warning(
                 "Chrome is not available for Kaleido (%s); writing the figure with matplotlib",
