@@ -297,20 +297,118 @@ def test_compare_plot_labels_the_stored_derivative_units(tmp_path):
     assert units["translational_velocity"] == units["translational_derivative_order_1"] == "m/s"
 
 
-def test_compare_plot_labels_files_of_jts_111_per_frame(tmp_path):
-    """JTS 1.1.1 wrote derivatives per frame (in mm) without a unit attribute."""
+def _jts_111_file(path, split=False, n=100, fs=100.0):
+    """A file as JTS 1.1.1 wrote it, without unit attributes on the derivatives.
+
+    The export differentiated the unscaled poses (mm) per frame, the rotations as
+    quaternion components. The split differentiated per second, the translations
+    in the stored unit (0.01 m/s here) and the rotations as rotation vectors.
+    """
+    from scipy.spatial.transform import Rotation as R
+
+    t = np.arange(n) / fs
+    rot = R.from_rotvec(np.c_[0 * t, 0 * t, 0.5 * t])
+    trans = np.c_[0.01 * t, 0 * t, 0 * t]
+    with h5py.File(path, "w") as f:
+        f.attrs["jts_version"] = "1.1.1"
+        if split:
+            f.attrs["split_from"] = "jaw_motion.h5"
+        g = f.create_group("g")
+        g.attrs["sample_rate"] = fs
+        g.attrs["unit"] = "m"
+        g.create_dataset("translations", data=trans)
+        if split:
+            g.create_dataset("rotations", data=rot.as_quat())  # scalar-last
+            rates = [np.gradient(trans, 1 / fs, axis=0), np.gradient(rot.as_rotvec(), 1 / fs, axis=0)]
+        else:
+            g.create_dataset("rotations", data=rot.as_quat(scalar_first=True))
+            q = rot.as_quat(scalar_first=True)
+            rates = [np.gradient(trans * 1000, axis=0), np.gradient(q, axis=0)]
+        g.create_dataset("translational_derivative_order_1", data=rates[0])
+        g.create_dataset("rotational_derivative_order_1", data=rates[1])
+        g.create_dataset("translational_derivative_order_2", data=np.gradient(rates[0], axis=0))
+        g.create_dataset("rotational_derivative_order_2", data=np.gradient(rates[1], axis=0))
+
+
+@pytest.mark.parametrize("split, units", [
+    (False, {"translational_velocity": "mm/frame", "translational_acceleration": "mm/frame^2",
+             "angular_velocity": "1/frame", "angular_acceleration": "1/frame^2"}),
+    (True, {"translational_velocity": "m/s", "translational_acceleration": "m/s^2",
+            "angular_velocity": "rad/s", "angular_acceleration": "rad/s^2"}),
+], ids=["export", "split"])
+def test_compare_plot_labels_files_of_jts_111(tmp_path, split, units):
+    """Exports of 1.1.1 hold mm per frame, its split files units per second."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
     path = tmp_path / "old.h5"
-    with h5py.File(path, "w") as f:
-        g = f.create_group("g")
-        g.attrs["sample_rate"] = RATE
-        g.attrs["unit"] = "m"
-        g.create_dataset("translations", data=np.zeros((10, 3)))
-        g.create_dataset("rotations", data=np.tile([1.0, 0, 0, 0], (10, 1)))
-        g.create_dataset("translational_derivative_order_1", data=np.zeros((10, 3)))
-    fig, axes = hlp.compare_hdf5_trajectories(path, component="translational_velocity")
-    assert axes[0].get_ylabel().endswith("[per frame]"), axes[0].get_ylabel()
+    _jts_111_file(path, split=split)
+    d = hlp.load_hdf5_transformations(path)["g"]
+    for key, unit in units.items():
+        assert d["derivative_units"][key] == unit
+    if split:
+        np.testing.assert_allclose(d["derivatives"]["translational_velocity"][:, 0], 0.01)
+    for component, unit in units.items():
+        fig, axes = hlp.compare_hdf5_trajectories(path, component=component)
+        assert axes[0].get_ylabel().endswith(f"[{unit}]"), axes[0].get_ylabel()
+        plt.close(fig)
+    fig, axes = hlp.compare_hdf5_trajectories(path, component="angular_velocity")
+    assert len(axes) == (3 if split else 4)
     plt.close(fig)
+
+
+def _rotation_about_z(n=200, fs=100.0, rate=0.5):
+    from scipy.spatial.transform import Rotation as R
+
+    a = rate * np.arange(n) / fs
+    T = np.tile(np.eye(4), (n, 1, 1))
+    T[:, :3, :3] = R.from_rotvec(np.c_[0 * a, 0 * a, a]).as_matrix()
+    return T, a
+
+
+@pytest.mark.parametrize("component, d", [("angular_velocity", "d"), ("angular_acceleration", "d²")])
+def test_compare_rotational_derivative_panels_of_quaternion_rates(tmp_path, component, d):
+    """One panel per quaternion component w, x, y, z, labelled so."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fs, rate = 100.0, 0.5
+    T, a = _rotation_about_z(fs=fs, rate=rate)
+    path = tmp_path / "q.h5"
+    hlp.store_transformations([T], [fs], path, group_names=["g"], derivative_order=2)
+    stored = hlp.load_hdf5_transformations(path)["g"]["derivatives"][component]
+    fig, axes = hlp.compare_hdf5_trajectories(path, component=component)
+    labels = [ax.get_ylabel() for ax in axes]
+    lines = [ax.get_lines()[0].get_ydata() for ax in axes]
+    plt.close(fig)
+    assert len(axes) == 4
+    for c, label in zip("wxyz", labels):
+        assert label.startswith(f"{d}q_{c}/"), labels
+    for i in range(4):
+        np.testing.assert_array_equal(lines[i], stored[:, i])
+    if component == "angular_velocity":
+        # q = [cos(a/2), 0, 0, sin(a/2)], so dq_z/dt = rate/2 cos(a/2), dq_x/dt = 0
+        inner = slice(1, -1)
+        np.testing.assert_allclose(lines[3][inner], rate / 2 * np.cos(a[inner] / 2), rtol=1e-3)
+        np.testing.assert_allclose(lines[1], 0.0, atol=1e-12)
+
+
+def test_compare_rotational_derivative_panels_of_matrix_exports(tmp_path):
+    """Matrix exports get nine panels, one per element of dR/dt."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    T, _ = _rotation_about_z()
+    path = tmp_path / "m.h5"
+    hlp.store_transformations([T], [100.0], path, group_names=["g"], derivative_order=1,
+                              store_as_quaternion=False)
+    stored = hlp.load_hdf5_transformations(path)["g"]["derivatives"]["angular_velocity"]
+    fig, axes = hlp.compare_hdf5_trajectories(path, component="angular_velocity")
+    labels = [ax.get_ylabel() for ax in axes]
+    plt.close(fig)
+    assert len(axes) == 9
+    assert labels[0].startswith("dR_11/dt") and labels[5].startswith("dR_23/dt")
+    assert stored.shape[1:] == (3, 3)

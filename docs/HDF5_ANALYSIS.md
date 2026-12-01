@@ -111,9 +111,13 @@ Dictionary containing transformation data for each group:
 time in microseconds, NaN for synthetic rows). Extra datasets of
 `JawMotionAnalysis.frame_datasets` appear there as well. Older files give an empty dict.
 
-`derivative_units` maps every key of `derivatives` to the `unit` attribute of its dataset (for
-example `m/s` and `1/s`). Files written before JTS 1.2.0 have no unit attributes. Their
-derivatives are per frame, and `compare_hdf5_trajectories()` labels them so.
+`derivative_units` maps every key of `derivatives` to its unit, taken from the `unit` attribute
+of the dataset (for example `m/s` and `1/s`). Files written before JTS 1.2.0 have no unit
+attributes, so the readers infer the unit. Exports of JTS 1.1.1 hold millimeters per frame
+(`mm/frame`, also when the translations are in meters) and quaternion rates per frame
+(`1/frame`). Split files of JTS 1.1.1 hold the stored translation unit per second (for example
+`m/s`) and rates of rotation vectors in `rad/s`, with shape (N, 3) instead of (N, 4).
+`compare_hdf5_trajectories()` labels the plots with these units.
 
 Split files of JTS 1.1.1 stored the quaternions scalar-last. The readers recognize them (file
 attribute `split_from` without the group attribute `interval_basis`), reorder the quaternions
@@ -255,12 +259,17 @@ def compare_hdf5_trajectories(filename: Union[str, Path],
   - `'rotations_rotvec'` - Rotation vector components over time
   - `'translational_velocity'` - Linear velocity (1st derivative)
   - `'translational_acceleration'` - Linear acceleration (2nd derivative)
-  - `'angular_velocity'` - 1st rotational derivative (dq/dt, 1/s)
-  - `'angular_acceleration'` - 2nd rotational derivative (d²q/dt², 1/s²)
+  - `'angular_velocity'` - 1st rotational derivative, the rates of the stored rotation
+    components (dq/dt in 1/s for quaternions)
+  - `'angular_acceleration'` - 2nd rotational derivative (d²q/dt² in 1/s² for quaternions)
 - `save_path`: Optional path to save the figure
 
 **Returns:**
-Matplotlib Figure and Axes objects (3 subplots)
+Matplotlib Figure and an array of Axes with one subplot per component. Positions, rotations and
+translational derivatives have three. The rotational derivatives have four for quaternion
+exports (dq_w/dt to dq_z/dt), nine for matrix exports (the elements of dR/dt in a 3 x 3 grid)
+and three for split files of JTS 1.1.1 (rates of the rotation vector). The labels carry the
+unit of each derivative.
 
 **Example:**
 ```python

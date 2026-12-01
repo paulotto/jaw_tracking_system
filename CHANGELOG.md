@@ -93,7 +93,7 @@ following outputs and behaviors change.
   `check_frame_dataset_name()` and `enable_tex_font()`. `JawMotionAnalysis.config_for_export()`
   gives the configuration as it is stored in the export, and `JawMotionAnalysis.show_plots`
   reads `visualization.show_plots`. `load_hdf5_transformations()` also returns
-  `derivative_units`, the unit attribute of each derivative. New keyword arguments are `mode`,
+  `derivative_units`, the unit of each derivative. New keyword arguments are `mode`,
   `parent_group` and `frame_datasets` of `store_transformations()`, `time_s` and `scale_factor`
   of `compute_derivatives()`, `scale_factor` and `unit` of `save_transformation_to_csv()`, and
   `show` of `QualysisDataPlotUtils.visualize_qualysis_data()`.
@@ -185,8 +185,14 @@ following outputs and behaviors change.
   `plot_trajectories()` and the precision analysis read and plot files with NaN rows (the
   precision analysis per run of frames with a pose, see Changed). The Plotly viewer keeps them
   NaN instead of replacing them with identity rotations.
-- `compare_hdf5_trajectories()` labels the derivatives with their `unit` attribute, and those
-  of 1.1.1 files, which have none, as per frame.
+- `compare_hdf5_trajectories()` labels the derivatives with their `unit` attribute. For files
+  of 1.1.1, which have none, `load_hdf5_transformations()` infers the unit in
+  `derivative_units`. Exports of 1.1.1 hold `mm/frame` and `1/frame`, split files of 1.1.1 hold
+  the stored unit per second and rotation vector rates in `rad/s`.
+- `compare_hdf5_trajectories()` plotted the quaternion rates dq_w/dt, dq_x/dt and dq_y/dt in
+  panels labelled X, Y and Z and left out dq_z/dt (also in 1.1.1). The rotational derivatives
+  now get one panel per stored component, labelled dq_w/dt to dq_z/dt for quaternions and
+  dR_11/dt to dR_33/dt for rotation matrices.
 - `TransformationFilter` raised for a trajectory without gaps that was shorter than the window.
   It now smooths it like a short run between gaps.
 - `split_hdf5_by_sub_experiments()` wrote a file without trajectories for a sub-experiment that

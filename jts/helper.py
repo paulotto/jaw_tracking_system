@@ -1465,6 +1465,27 @@ def _read_rotations(group: h5py.Group) -> np.ndarray:
     return data
 
 
+def _inferred_derivative_unit(group: h5py.Group, key: str) -> str:
+    """
+    Unit of a derivative dataset without a ``unit`` attribute (JTS 1.1.1 and older).
+
+    The split of JTS 1.1.1 differentiated per second, the translations in the
+    stored unit and the rotations as rotation vectors (rad/s). Its exports
+    differentiated the unscaled poses in millimeters per frame, the rotations
+    as quaternion components.
+    """
+    digits = key.rsplit("_", 1)[-1]
+    order = int(digits) if digits.isdigit() else 1
+    power = "" if order == 1 else f"^{order}"
+    translational = "translational" in key.lower()
+    if is_legacy_split_group(group):
+        unit = group.attrs.get("unit", "mm")
+        if isinstance(unit, bytes):
+            unit = unit.decode()
+        return f"{unit}/s{power}" if translational else f"rad/s{power}"
+    return f"mm/frame{power}" if translational else f"1/frame{power}"
+
+
 def _frame_datasets_of(group: h5py.Group, n: int) -> Dict[str, np.ndarray]:
     """Per-row datasets of a trajectory group (``source_frame``, ``valid``, ``t_master_us``, extras)."""
     out: Dict[str, np.ndarray] = {}
@@ -1645,11 +1666,18 @@ def load_hdf5_transformations(
                 'derivatives': dict - Derivatives with convenient aliases:
                     - Original keys (e.g., 'translational_derivative_order_1')
                     - Translational: 'translational_velocity', 'translational_acceleration'
-                    - Rotational: 'angular_velocity', 'angular_acceleration'
+                    - Rotational: 'angular_velocity', 'angular_acceleration',
+                      the rates of the stored rotation components, (N, 4)
+                      dq/dt for quaternion exports and (N, 3, 3) for matrix
+                      exports. Split files of 1.1.1 hold (N, 3) rates of
+                      rotation vectors instead.
                     - Generic (for backward compatibility): 'velocity', 'acceleration'
-                'derivative_units': dict - Unit attribute of each derivative key
-                    and alias (e.g. 'm/s'). Files written before JTS 1.2.0 have
-                    no unit attributes (their derivatives are per frame).
+                'derivative_units': dict - Unit of each derivative key and
+                    alias (e.g. 'm/s'), from the unit attribute of the dataset.
+                    Files written before JTS 1.2.0 have no unit attributes, so
+                    the unit is inferred. Exports of 1.1.1 hold 'mm/frame' and
+                    '1/frame' (quaternion components), split files of 1.1.1
+                    hold '{unit}/s' and 'rad/s' (rotation vector rates).
                 'frame_data': dict - Per-row datasets of the group, each (N,):
                     - 'source_frame': frame index in the data source, -1 for
                       synthetic transition rows
@@ -1671,12 +1699,12 @@ def load_hdf5_transformations(
         >>> # Access translational derivatives
         >>> if 'translational_velocity' in group['derivatives']:
         ...     trans_vel = group['derivatives']['translational_velocity']
-        ...     print(f"Max translational velocity: {np.linalg.norm(trans_vel, axis=1).max():.3f} m/s")
+        ...     print(f"Max translational velocity: {np.nanmax(np.linalg.norm(trans_vel, axis=1)):.3f} m/s")
         >>>
         >>> # Access rotational derivatives
         >>> if 'angular_velocity' in group['derivatives']:
         ...     ang_vel = group['derivatives']['angular_velocity']
-        ...     print(f"Max |dq/dt|: {np.linalg.norm(ang_vel, axis=1).max():.3f} 1/s")
+        ...     print(f"Max |dq/dt|: {np.nanmax(np.linalg.norm(ang_vel, axis=1)):.3f} 1/s")
     """
     filename = Path(filename)
     if not filename.exists():
@@ -1794,10 +1822,11 @@ def load_hdf5_transformations(
                             derivatives["rotational_acceleration"] = deriv_data
                             derivatives["angular_acceleration"] = deriv_data
 
-                    if deriv_unit:
-                        for alias, arr in derivatives.items():
-                            if arr is deriv_data:
-                                derivative_units[alias] = str(deriv_unit)
+                    if not deriv_unit:
+                        deriv_unit = _inferred_derivative_unit(group, key)  # type: ignore
+                    for alias, arr in derivatives.items():
+                        if arr is deriv_data:
+                            derivative_units[alias] = str(deriv_unit)
 
             if derivatives:
                 data["derivatives"] = derivatives
@@ -1982,12 +2011,19 @@ def compare_hdf5_trajectories(
             - 'rotations_rotvec' - Rotation vector components
             - 'translational_velocity' - Linear velocity (1st derivative)
             - 'translational_acceleration' - Linear acceleration (2nd derivative)
-            - 'angular_velocity' - Angular velocity (1st rotational derivative)
-            - 'angular_acceleration' - Angular acceleration (2nd rotational derivative)
+            - 'angular_velocity' - 1st rotational derivative, the rates of the
+              stored rotation components (dq_w/dt to dq_z/dt for quaternion
+              exports, dR_ij/dt for matrix exports)
+            - 'angular_acceleration' - 2nd rotational derivative, same layout
         save_path: Optional path to save the figure
 
     Returns:
-        Figure and Axes objects
+        Figure and a flat array of Axes, one per component. Three for
+        translations, rotations and translational derivatives, four for
+        quaternion rates, nine (a 3 x 3 grid) for matrix element rates and
+        three for the rotation vector rates of split files of JTS 1.1.1.
+        The labels carry the unit of each derivative (see
+        ``derivative_units`` of :func:`load_hdf5_transformations`).
 
     Example:
         >>> # Compare trajectories
@@ -2014,34 +2050,11 @@ def compare_hdf5_trajectories(
         if gname not in data:
             raise ValueError(f"Group '{gname}' not found in HDF5 file")
 
-    # Create figure
-    if component == "translations":
-        fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-        labels = ["X", "Y", "Z"]
-        ylabel_base = "Translation"
-    elif component == "rotations_euler":
-        fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-        labels = ["Roll (X)", "Pitch (Y)", "Yaw (Z)"]
-        ylabel_base = "Rotation"
-    elif component == "rotations_rotvec":
-        fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-        labels = ["ωX", "ωY", "ωZ"]
-        ylabel_base = "Rotation Vector"
-    elif component in ["translational_velocity", "translational_acceleration"]:
-        fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-        labels = ["X", "Y", "Z"]
-        ylabel_base = (
-            "Translational Velocity"
-            if "velocity" in component
-            else "Translational Acceleration"
-        )
-    elif component in ["angular_velocity", "angular_acceleration"]:
-        fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
-        labels = ["X", "Y", "Z"]
-        ylabel_base = (
-            "Angular Velocity" if "velocity" in component else "Angular Acceleration"
-        )
-    else:
+    components = (
+        "translations", "rotations_euler", "rotations_rotvec", "translational_velocity",
+        "translational_acceleration", "angular_velocity", "angular_acceleration",
+    )
+    if component not in components:
         raise ValueError(
             "component must be 'translations', 'rotations_euler', 'rotations_rotvec', "
             "'translational_velocity', 'translational_acceleration', "
@@ -2051,47 +2064,51 @@ def compare_hdf5_trajectories(
     # Get unit from first group
     unit = data[group_names[0]]["unit"]
 
-    # Plot each group
-    colors = plt.cm.tab10(np.linspace(0, 1, len(group_names)))  # type: ignore
-
-    for idx, gname in enumerate(group_names):
+    # Data of each group, (N, k) with one column per panel
+    series = []
+    for gname in group_names:
         group_data = data[gname]
-
-        # Prepare data based on component
         if component == "translations":
             plot_data = group_data["translations"]
             unit_str = unit
         elif component == "rotations_euler":
-            # Convert rotation matrices to Euler angles
-            rotations = group_data["rotations"]
-            plot_data = _rotations_to(rotations, "euler")
+            plot_data = _rotations_to(group_data["rotations"], "euler")
             unit_str = "deg"
         elif component == "rotations_rotvec":
-            rotations = group_data["rotations"]
-            plot_data = _rotations_to(rotations, "rotvec")
+            plot_data = _rotations_to(group_data["rotations"], "rotvec")
             unit_str = "deg"
-        elif component in [
-            "translational_velocity",
-            "translational_acceleration",
-            "angular_velocity",
-            "angular_acceleration",
-        ]:
-            # Get derivative data
+        else:
             if component not in group_data["derivatives"]:
                 logger.warning(
                     f"Derivative '{component}' not found in group '{gname}', skipping"
                 )
                 continue
-
             plot_data = group_data["derivatives"][component]
+            # Unit attribute of the dataset, inferred for files of JTS 1.1.1
+            unit_str = group_data.get("derivative_units", {}).get(component, "")
+        plot_data = np.asarray(plot_data).reshape(len(plot_data), -1)
+        series.append((gname, group_data, plot_data, unit_str))
 
-            # Units: the unit attribute of the dataset (JTS >= 1.2.0). Files of
-            # JTS 1.1.1 have none, their derivatives are per frame.
-            unit_str = group_data.get("derivative_units", {}).get(component)
-            if not unit_str:
-                unit_str = "per frame" if "velocity" in component else "per frame²"
-        else:
-            raise ValueError(f"Unexpected component: {component}")
+    n_panels = series[0][2].shape[1] if series else 3
+    labels, ylabel_base = _comparison_panel_labels(component, n_panels)
+
+    # Create figure
+    if n_panels == 9:  # rotation matrix elements
+        fig, axes = plt.subplots(3, 3, figsize=(15, 9), sharex=True)
+    else:
+        fig, axes = plt.subplots(n_panels, 1, figsize=(12, 3 * n_panels), sharex=True)
+    axes = np.atleast_1d(axes).ravel()
+
+    # Plot each group
+    colors = plt.cm.tab10(np.linspace(0, 1, len(group_names)))  # type: ignore
+
+    for gname, group_data, plot_data, unit_str in series:
+        if plot_data.shape[1] != n_panels:
+            logger.warning(
+                f"Group '{gname}' has {plot_data.shape[1]} components of '{component}' "
+                f"and not {n_panels} like '{series[0][0]}', skipping"
+            )
+            continue
 
         # Time vector: acquisition time, else source frame, else row index
         fd = group_data.get("frame_data", {})
@@ -2105,15 +2122,17 @@ def compare_hdf5_trajectories(
                 time,
                 plot_data[:, i],
                 label=gname,
-                color=colors[idx],
+                color=colors[group_names.index(gname)],
                 alpha=0.7,
                 linewidth=1.5,
             )
-            ax.set_ylabel(f"{ylabel_base} {label} [{unit_str}]")
+            ax.set_ylabel(f"{ylabel_base}{label} [{unit_str}]" if unit_str
+                          else f"{ylabel_base}{label}")
             ax.grid(True, alpha=0.3)
             ax.legend()
 
-    axes[-1].set_xlabel("Time [s]")
+    for ax in axes[-3:] if n_panels == 9 else axes[-1:]:
+        ax.set_xlabel("Time [s]")
     fig.suptitle(f"Trajectory Comparison: {component}", fontsize=14, fontweight="bold")
     plt.tight_layout()
 
@@ -2125,6 +2144,27 @@ def compare_hdf5_trajectories(
         logger.info(f"Saved comparison plot to {save_path}")
 
     return fig, axes
+
+
+def _comparison_panel_labels(component: str, n_panels: int) -> Tuple[List[str], str]:
+    """Panel labels and label prefix of :func:`compare_hdf5_trajectories`."""
+    if component == "translations":
+        return ["X", "Y", "Z"], "Translation "
+    if component == "rotations_euler":
+        return ["Roll (X)", "Pitch (Y)", "Yaw (Z)"], "Rotation "
+    if component == "rotations_rotvec":
+        return ["ωX", "ωY", "ωZ"], "Rotation Vector "
+    if component.startswith("translational"):
+        base = "Translational Velocity " if "velocity" in component else "Translational Acceleration "
+        return ["X", "Y", "Z"], base
+    # Rotational derivatives are rates of the stored rotation components.
+    d, dt = ("d", "dt") if "velocity" in component else ("d²", "dt²")
+    if n_panels == 4:  # quaternion [w, x, y, z]
+        return [f"{d}q_{c}/{dt}" for c in "wxyz"], ""
+    if n_panels == 9:  # rotation matrix elements
+        return [f"{d}R_{i}{j}/{dt}" for i in "123" for j in "123"], ""
+    # Split files of JTS 1.1.1, rates of rotation vectors
+    return [f"{d}r_{c}/{dt} (rotation vector)" for c in "xyz"][:n_panels], ""
 
 
 def _rows_of_source_interval(source_frame: np.ndarray, start: int, end: int) -> np.ndarray:
