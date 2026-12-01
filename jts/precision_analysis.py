@@ -46,6 +46,58 @@ from . import helper as hlp
 logger = hlp.setup_logger(__name__)
 
 
+def _finite_runs(ok: np.ndarray) -> List[Tuple[int, int]]:
+    """``(start, stop)`` of each run of ``True`` in a boolean mask."""
+    edges = np.flatnonzero(np.diff(np.r_[0, np.asarray(ok, dtype=np.int8), 0]))
+    return list(zip(edges[::2].tolist(), edges[1::2].tolist()))
+
+
+def _pose_rows(transformations: np.ndarray) -> np.ndarray:
+    """Rows with a pose (finite rotation and translation)."""
+    return np.isfinite(transformations[:, :3, :]).reshape(len(transformations), -1).all(axis=1)
+
+
+def _rotation_vectors(transformations: np.ndarray) -> np.ndarray:
+    """``(N, 3)`` rotation vectors, NaN for rows without a pose."""
+    rotvecs = np.full((len(transformations), 3), np.nan)
+    ok = _pose_rows(transformations)
+    if np.any(ok):
+        rotvecs[ok] = R.from_matrix(transformations[ok, :3, :3]).as_rotvec()
+    return rotvecs
+
+
+def _welch_by_runs(x: np.ndarray, sample_rate: float, nperseg: int) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Welch PSD of a signal with NaN gaps.
+
+    Each run of finite samples that holds at least one segment is analyzed on
+    its own, and the spectra are averaged with the run lengths as weights.
+    ``nperseg`` is reduced to the longest run if needed. A signal without
+    gaps gives the result of a single ``scipy.signal.welch`` call.
+
+    Raises:
+        ValueError: If the signal has no finite sample.
+    """
+    x = np.asarray(x, dtype=np.float64)
+    runs = _finite_runs(np.isfinite(x))
+    if not runs:
+        raise ValueError("The signal has no finite sample (every frame lacks a pose)")
+    longest = max(b - a for a, b in runs)
+    nperseg = min(int(nperseg), longest) if nperseg and nperseg > 0 else longest
+    usable = [(a, b) for a, b in runs if b - a >= nperseg]
+    if len(usable) == 1:
+        a, b = usable[0]
+        return signal.welch(x[a:b], fs=sample_rate, nperseg=nperseg)
+    total = 0
+    acc = None
+    freqs = None
+    for a, b in usable:
+        freqs, psd = signal.welch(x[a:b], fs=sample_rate, nperseg=nperseg)
+        acc = psd * (b - a) if acc is None else acc + psd * (b - a)
+        total += b - a
+    return freqs, acc / total
+
+
 @dataclass
 class PrecisionMetrics:
     """
@@ -266,8 +318,8 @@ class JawMotionPrecisionAnalyzer:
         translations = transformations[:, :3, 3]
 
         # Convert rotations to axis-angle representation for spectral analysis
-        rotvecs = np.array([R.from_matrix(transformations[i, :3, :3]).as_rotvec()
-                            for i in range(len(transformations))])
+        # (NaN for frames without a pose, the spectra use the runs between them)
+        rotvecs = _rotation_vectors(transformations)
 
         # Compute power spectral density using Welch's method
         if nperseg is None:
@@ -276,23 +328,23 @@ class JawMotionPrecisionAnalyzer:
         # Translation spectra (per axis and magnitude)
         trans_spectra = {}
         for i, axis in enumerate(['X', 'Y', 'Z']):
-            f, psd = signal.welch(translations[:, i], fs=sample_rate, nperseg=nperseg)
+            f, psd = _welch_by_runs(translations[:, i], sample_rate, nperseg)
             trans_spectra[f'trans_{axis}'] = (f, psd)
 
         # Translation magnitude spectrum
         trans_magnitude = np.linalg.norm(translations, axis=1)
-        f, psd_trans_mag = signal.welch(trans_magnitude, fs=sample_rate, nperseg=nperseg)
+        f, psd_trans_mag = _welch_by_runs(trans_magnitude, sample_rate, nperseg)
         trans_spectra['trans_magnitude'] = (f, psd_trans_mag)
 
         # Rotation spectra (per axis and magnitude)
         rot_spectra = {}
         for i, axis in enumerate(['X', 'Y', 'Z']):
-            f, psd = signal.welch(rotvecs[:, i], fs=sample_rate, nperseg=nperseg)
+            f, psd = _welch_by_runs(rotvecs[:, i], sample_rate, nperseg)
             rot_spectra[f'rot_{axis}'] = (f, psd)
 
         # Rotation magnitude spectrum
         rot_magnitude = np.linalg.norm(rotvecs, axis=1)
-        f, psd_rot_mag = signal.welch(rot_magnitude, fs=sample_rate, nperseg=nperseg)
+        f, psd_rot_mag = _welch_by_runs(rot_magnitude, sample_rate, nperseg)
         rot_spectra['rot_magnitude'] = (f, psd_rot_mag)
 
         if plot:
@@ -448,7 +500,7 @@ class JawMotionPrecisionAnalyzer:
 
         # Compute PSD
         nperseg = min(len(trans_magnitude) // 8, 512)
-        freqs, psd = signal.welch(trans_magnitude, fs=sample_rate, nperseg=nperseg)
+        freqs, psd = _welch_by_runs(trans_magnitude, sample_rate, nperseg)
 
         suggestions = {}
 
@@ -785,8 +837,8 @@ class JawMotionPrecisionAnalyzer:
 
         # Get frequency spectrum
         trans_magnitude = np.linalg.norm(transformations[:, :3, 3], axis=1)
-        freqs, psd = signal.welch(trans_magnitude, fs=sample_rate,
-                                  nperseg=min(len(trans_magnitude) // 8, 512))
+        freqs, psd = _welch_by_runs(trans_magnitude, sample_rate,
+                                    min(len(trans_magnitude) // 8, 512))
 
         # Create figure
         fig, axes = plt.subplots(2, 2, figsize=(14, 10))
@@ -1004,6 +1056,14 @@ class JawMotionPrecisionAnalyzer:
         Note:
             Rotations are filtered in axis-angle representation to maintain proper
             interpolation on the rotation manifold.
+
+            Frames without a pose (NaN rows) split the data into runs. Each
+            run is filtered on its own. Runs that are too short for
+            ``filtfilt`` (at most ``3 * max(len(a), len(b))`` frames) stay NaN
+            with a warning.
+
+        Raises:
+            ValueError: If no run of frames with a pose is long enough.
         """
         # Design filter
         b, a = self.design_lowpass_filter(sample_rate)
@@ -1012,6 +1072,32 @@ class JawMotionPrecisionAnalyzer:
         logger.debug(f"Filter gain at DC: {np.sum(b) / np.sum(a):.6f}")
         logger.debug(f"Filter gain at cutoff: {self._compute_filter_gain_at_cutoff(b, a, sample_rate):.6f}")
 
+        padlen = 3 * max(len(a), len(b))
+        runs = _finite_runs(_pose_rows(transformations))
+        long_runs = [(s, e) for s, e in runs if e - s > padlen]
+        if not long_runs:
+            raise ValueError(
+                f"No run of frames with a pose is longer than {padlen} frames, "
+                f"which the low-pass filter needs (longest run: "
+                f"{max((e - s for s, e in runs), default=0)} frames)"
+            )
+        if len(long_runs) == 1 and long_runs[0] == (0, len(transformations)):
+            return self._filter_block(transformations, b, a)
+
+        filtered = np.full(transformations.shape, np.nan)
+        for s, e in long_runs:
+            filtered[s:e] = self._filter_block(transformations[s:e], b, a)
+        n_short = sum(e - s for s, e in runs) - sum(e - s for s, e in long_runs)
+        if n_short:
+            logger.warning(
+                f"{n_short} frames with a pose lie in runs of at most {padlen} frames, "
+                f"too short for the filter. They are left out of the analysis."
+            )
+        return filtered
+
+    @staticmethod
+    def _filter_block(transformations: np.ndarray, b: np.ndarray, a: np.ndarray) -> np.ndarray:
+        """Zero-phase filter of one run of frames that all have a pose."""
         # Extract components
         translations = transformations[:, :3, 3]
         rotations = transformations[:, :3, :3]
@@ -1161,6 +1247,8 @@ class JawMotionPrecisionAnalyzer:
             - translation_residuals: (N, 3) array in mm
             - rotation_residuals_degrees: (N,) array of rotation angles in degrees
             - rotation_euler_residuals: (N, 3) array of Euler angles in degrees
+
+            Rows where ``raw`` or ``filtered`` has no pose are NaN.
         """
         # Translation residuals (in mm)
         trans_residuals = raw[:, :3, 3] - filtered[:, :3, 3]
@@ -1168,6 +1256,18 @@ class JawMotionPrecisionAnalyzer:
         # Rotation residuals (angle magnitude)
         rot_residuals_rad = []
         rot_euler_residuals = []
+
+        ok = _pose_rows(raw) & _pose_rows(filtered)
+        if not ok.all():
+            trans_residuals[~ok] = np.nan
+            n = len(raw)
+            rot_rad = np.full(n, np.nan)
+            euler = np.full((n, 3), np.nan)
+            if np.any(ok):
+                _, r_ok, e_ok = JawMotionPrecisionAnalyzer.compute_residuals(raw[ok], filtered[ok])
+                rot_rad[ok] = r_ok
+                euler[ok] = e_ok
+            return trans_residuals, rot_rad, euler
 
         for i in range(len(raw)):
             # Relative rotation: R_residual = R_raw @ R_filtered^T
@@ -1214,11 +1314,11 @@ class JawMotionPrecisionAnalyzer:
         nperseg = min(len(residuals) // 4, 256)  # Segment length
 
         if residuals.ndim == 1:
-            freqs, psd = signal.welch(residuals, fs=sample_rate, nperseg=nperseg)
+            freqs, psd = _welch_by_runs(residuals, sample_rate, nperseg)
         else:
             # For multi-dimensional, compute PSD of magnitude
             magnitude = np.linalg.norm(residuals, axis=1)
-            freqs, psd = signal.welch(magnitude, fs=sample_rate, nperseg=nperseg)
+            freqs, psd = _welch_by_runs(magnitude, sample_rate, nperseg)
 
         return freqs, psd
 
@@ -1259,6 +1359,21 @@ class JawMotionPrecisionAnalyzer:
         # Compute residuals
         trans_residuals, rot_residuals, rot_euler_residuals = self.compute_residuals(transformations, filtered)
 
+        # Power spectral density of noise (over the runs between frames without a pose)
+        freq_trans, psd_trans = self.compute_power_spectral_density(trans_residuals, sample_rate)
+        freq_rot, psd_rot = self.compute_power_spectral_density(rot_residuals, sample_rate)
+
+        # Metrics over the frames with a residual (frames without a pose and runs
+        # too short for the filter are left out)
+        ok = np.isfinite(rot_residuals) & np.isfinite(trans_residuals).all(axis=1)
+        if not ok.all():
+            logger.info(f"Precision metrics over {int(ok.sum())} of {len(ok)} frames "
+                        f"(frames without a filtered pose are left out)")
+            trans_residuals = trans_residuals[ok]
+            rot_residuals = rot_residuals[ok]
+            rot_euler_residuals = rot_euler_residuals[ok]
+            filtered = filtered[ok]
+
         # Translation metrics (in mm)
         trans_magnitude = np.linalg.norm(trans_residuals, axis=1)
         rms_trans = np.sqrt(np.mean(trans_magnitude ** 2))
@@ -1290,10 +1405,6 @@ class JawMotionPrecisionAnalyzer:
         signal_power_rot = np.var(np.degrees(filtered_angles))
         noise_power_rot = np.var(rot_residuals)
         snr_rot = 10 * np.log10(signal_power_rot / noise_power_rot) if noise_power_rot > 0 else np.inf
-
-        # Power spectral density of noise
-        freq_trans, psd_trans = self.compute_power_spectral_density(trans_residuals, sample_rate)
-        freq_rot, psd_rot = self.compute_power_spectral_density(rot_residuals, sample_rate)
 
         metrics = PrecisionMetrics(
             rms_translation=rms_trans,
@@ -1430,6 +1541,7 @@ class JawMotionPrecisionAnalyzer:
         # 5. Histogram of Translation Residuals
         ax5 = fig.add_subplot(gs[3, 1])
         residual_magnitude = np.linalg.norm(trans_residuals, axis=1)
+        residual_magnitude = residual_magnitude[np.isfinite(residual_magnitude)]
         n, bins, _ = ax5.hist(residual_magnitude, bins=50, density=True, alpha=0.7, color='blue',
                               label='Translation Data')
 
@@ -1643,7 +1755,7 @@ def analyze_multiple_trials(hdf5_files: List[Union[str, Path]],
                 analyzer.export_metrics(metrics, metrics_path)
 
         except Exception as e:
-            logger.error(f"Failed to analyze {file_path}: {e}")
+            logger.error(f"Failed to analyze {file_path}: {type(e).__name__}: {e}")
             continue
 
     # Create summary DataFrame

@@ -293,3 +293,85 @@ def test_unit_unknown():
     assert meta['unit'] == 'mm'
     assert meta['original_unit'] == 'parsec'
     Path(path).unlink()
+
+
+def _noisy_motion(n=600, seed=5):
+    """Slow jaw-like motion plus white noise, 100 Hz."""
+    from scipy.spatial.transform import Rotation as R
+
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / 100.0
+    T = np.tile(np.eye(4), (n, 1, 1))
+    T[:, :3, 3] = np.c_[5 * np.sin(2 * np.pi * 0.5 * t), np.cos(t), 0 * t] + rng.normal(0, 0.05, (n, 3))
+    rotvec = np.c_[0.1 * np.sin(t), 0 * t, 0 * t] + rng.normal(0, 0.001, (n, 3))
+    T[:, :3, :3] = R.from_rotvec(rotvec).as_matrix()
+    return T
+
+
+def test_precision_analysis_on_an_export_with_dropped_frames(tmp_path):
+    """NaN rows (dropped camera frames) split the data into runs, each filtered on its own."""
+    from jts import helper as hlp
+
+    T = _noisy_motion()
+    T[[100, 250, 251]] = np.nan
+    hlp.store_transformations([T], [100.0], tmp_path / "x.h5", group_names=["g"])
+    analyzer = JawMotionPrecisionAnalyzer(5.0)
+    loaded, rate, _ = analyzer.load_hdf5_data(tmp_path / "x.h5")
+    metrics = analyzer.analyze_precision(loaded, rate)
+    reference = analyzer.analyze_precision(_noisy_motion(), 100.0)
+    for name in ("rms_translation", "rms_rotation", "snr_translation", "snr_rotation",
+                 "max_translation_error", "mean_rotation_error"):
+        value = getattr(metrics, name)
+        assert np.isfinite(value), name
+        assert value == pytest.approx(getattr(reference, name), rel=0.15), name
+    assert np.isfinite(metrics.power_spectrum_trans).all()
+    assert np.isfinite(metrics.power_spectrum_rot).all()
+
+    filtered = analyzer.filter_transformations(loaded, rate)
+    assert np.isnan(filtered[[100, 250, 251]]).all()
+    assert np.isfinite(filtered[[0, 99, 101, 249, 252, 599]]).all()
+
+
+def test_spectrum_cutoff_and_figure_with_dropped_frames(tmp_path, monkeypatch):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda *a, **k: None)
+    T = _noisy_motion()
+    T[[40, 41, 300]] = np.nan
+    analyzer = JawMotionPrecisionAnalyzer(5.0)
+    spectra = analyzer.compute_frequency_spectrum(T, 100.0, plot=False)
+    for key, (freqs, psd) in spectra.items():
+        assert np.isfinite(psd).all(), key
+    suggestions = analyzer.compute_cutoff_suggestions(T, 100.0)
+    assert all(np.isfinite(v) for v in suggestions.values())
+    analyzer.visualize_cutoff_analysis(T, 100.0, save_path=tmp_path / "cutoff.png")
+    analyzer.visualize_analysis(T, 100.0, save_path=tmp_path / "precision.png")
+    plt.close("all")
+    assert (tmp_path / "precision.png").stat().st_size > 0
+
+
+def test_multiple_trials_with_dropped_frames(tmp_path):
+    from jts import helper as hlp
+    from jts.precision_analysis import analyze_multiple_trials
+
+    T = _noisy_motion()
+    T[[100, 250]] = np.nan
+    hlp.store_transformations([T], [100.0], tmp_path / "x.h5", group_names=["g"])
+    df = analyze_multiple_trials([tmp_path / "x.h5"], 5.0, analyze_spectrum=False)
+    assert len(df) == 1 and np.isfinite(df["Translation_RMS_mm"]).all()
+
+
+def test_precision_analysis_without_a_run_long_enough_for_the_filter():
+    T = _noisy_motion(n=60)
+    T[::10] = np.nan  # runs of 9 frames, filtfilt needs more than 15
+    with pytest.raises(ValueError, match="No run of frames with a pose"):
+        JawMotionPrecisionAnalyzer(5.0).analyze_precision(T, 100.0)
+
+
+def test_runs_too_short_for_the_filter_are_left_out():
+    T = _noisy_motion()
+    T[[100, 110]] = np.nan  # frames 101..109 form a run too short for the filter
+    metrics = JawMotionPrecisionAnalyzer(5.0).analyze_precision(T, 100.0)
+    assert np.isfinite(metrics.rms_translation)
