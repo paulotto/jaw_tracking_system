@@ -22,7 +22,7 @@ setup(
     packages=["jts"],
     include_package_data=True,
     install_requires=[
-        "h5py>=3.12",
+        "h5py>=3.12.1",  # 3.12.0 is yanked
         "numpy>=2.2",
         "scipy>=1.14",  # Rotation.as_quat(scalar_first=True)
         "pandas>=2.2.2",  # 2.2.0 and 2.2.1 require numpy<2

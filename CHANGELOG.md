@@ -162,7 +162,7 @@ following outputs and behaviors change.
   the HDF5 tools work without it. It remains a dependency.
 - **Calibration prompts** of the interactive calibration name the teeth to touch, in the
   corrected landmark order (see Upgrade Notes).
-- **Packaging.** Lower bounds for the dependencies (NumPy 2.2, SciPy 1.14, h5py 3.12, pandas
+- **Packaging.** Lower bounds for the dependencies (NumPy 2.2, SciPy 1.14, h5py 3.12.1, pandas
   2.2.2, scikit-learn 1.5, matplotlib 3.9, also in `requirements.txt`), classifiers for Python
   3.10 to 3.13, the SPDX license expression `CC-BY-NC-SA-4.0` instead of a license classifier,
   `download_url` of the release tag, a Changelog link, and an sdist with the changelog, citation

@@ -2,7 +2,7 @@
 # Optional extras: pip install "jaw-tracking-system[viz,streaming]"
 numpy>=2.2
 scipy>=1.14
-h5py>=3.12
+h5py>=3.12.1
 pandas>=2.2.2
 scikit-learn>=1.5
 matplotlib>=3.9
