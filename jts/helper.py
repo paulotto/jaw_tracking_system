@@ -2181,7 +2181,9 @@ def split_hdf5_by_sub_experiments(
                      'analysis.experiment.frame_interval[0]'.
 
     Returns:
-        Dictionary mapping sub-experiment names to output file paths
+        Dictionary mapping sub-experiment names to output file paths. A
+        sub-experiment whose intervals match no row of any group gets no file
+        (a warning names it).
 
     Example:
         >>> # Option 1: Provide sub_experiments directly with frame_offset
@@ -2357,6 +2359,7 @@ def split_hdf5_by_sub_experiments(
             f_out.attrs["sub_experiment"] = sub_name
 
             # Process each group
+            n_groups_written = 0
             for group_name in (
                 list(full_data.keys()) if copy_all_groups else group_names
             ):
@@ -2403,6 +2406,7 @@ def split_hdf5_by_sub_experiments(
 
                 # Create group in output file
                 grp = f_out.create_group(group_name)
+                n_groups_written += 1
 
                 # Save transformations
                 grp.create_dataset(
@@ -2479,6 +2483,14 @@ def split_hdf5_by_sub_experiments(
                         ds.attrs["unit"] = f"1/{suffix}"
                         ds.attrs["note"] = ROTATIONAL_DERIVATIVE_NOTE
 
+        if n_groups_written == 0:
+            # No interval matched any row: do not leave a file without trajectories.
+            output_file.unlink()
+            logger.warning(
+                f"No frames of {filename.name} lie in the intervals of '{sub_name}', "
+                f"no file written"
+            )
+            continue
         output_files[sub_name] = output_file
         logger.info(f"✓ Created: {output_file.name}")
 

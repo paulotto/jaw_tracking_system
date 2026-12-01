@@ -228,6 +228,18 @@ def test_split_concatenates_source_intervals(tmp_path):
         assert f["g/translations"].shape == (6, 3)
 
 
+def test_split_writes_no_file_for_a_sub_experiment_without_frames(tmp_path, caplog):
+    path = tmp_path / "jaw_motion.h5"
+    _connected_export(path)
+    with caplog.at_level("WARNING"):
+        out = hlp.split_hdf5_by_sub_experiments(
+            path, sub_experiments={"inside": [100, 102], "outside": [500, 600]},
+            output_dir=tmp_path / "split")
+    assert list(out) == ["inside"]
+    assert not (tmp_path / "split" / "jaw_motion_outside.h5").exists()
+    assert "no file written" in caplog.text
+
+
 def test_plot_trajectories_without_font_sizes():
     """No axes_label_fontsize (a config without plot_style): the label padding uses
     the matplotlib default size instead of failing on None.
