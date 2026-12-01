@@ -369,7 +369,7 @@ def _rotation_about_z(n=200, fs=100.0, rate=0.5):
 
 @pytest.mark.parametrize("component, d", [("angular_velocity", "d"), ("angular_acceleration", "d²")])
 def test_compare_rotational_derivative_panels_of_quaternion_rates(tmp_path, component, d):
-    """One panel per quaternion component w, x, y, z, labelled so."""
+    """One panel per quaternion component w, x, y, z, labeled so."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

@@ -211,8 +211,8 @@ following outputs and behaviors change.
   `derivative_units`. Exports of 1.1.1 hold `mm/frame` and `1/frame`, split files of 1.1.1 hold
   the stored unit per second and rotation vector rates in `rad/s`.
 - `compare_hdf5_trajectories()` plotted the quaternion rates dq_w/dt, dq_x/dt and dq_y/dt in
-  panels labelled X, Y and Z and left out dq_z/dt (also in 1.1.1). The rotational derivatives
-  now get one panel per stored component, labelled dq_w/dt to dq_z/dt for quaternions and
+  panels labeled X, Y and Z and left out dq_z/dt (also in 1.1.1). The rotational derivatives
+  now get one panel per stored component, labeled dq_w/dt to dq_z/dt for quaternions and
   dR_11/dt to dR_33/dt for rotation matrices.
 - `TransformationFilter` and the low-pass filter of the precision analysis smoothed the rotation
   vectors of `as_rotvec`, which flip to the opposite direction when the rotation angle passes 180
