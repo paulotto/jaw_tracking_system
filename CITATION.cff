@@ -11,7 +11,7 @@ authors:
     family-names: Müller
     affiliation: TU Darmstadt
     orcid: 'https://orcid.org/0009-0006-2418-458X'
-  - given-names: 'Sven '
+  - given-names: Sven
     family-names: Suppelt
     affiliation: TU Darmstadt
     orcid: 'https://orcid.org/0000-0002-2338-9333'
@@ -79,5 +79,4 @@ preferred-citation:
   year: 2025
   publisher:
     name: "IEEE"
-  status: "published"
   doi: "10.1109/SENSORS59705.2025.11330651"
