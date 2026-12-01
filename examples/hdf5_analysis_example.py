@@ -109,10 +109,10 @@ def main():
                 print("    - Translational velocity (1st derivative):")
                 print(f"      Shape: {trans_vel.shape}")
                 print(
-                    f"      Magnitude range: [{vel_magnitude.min():.4f}, {vel_magnitude.max():.4f}] {group_data['unit']}/s"
+                    f"      Magnitude range: [{np.nanmin(vel_magnitude):.4f}, {np.nanmax(vel_magnitude):.4f}] {group_data['unit']}/s"
                 )
                 print(
-                    f"      Mean magnitude: {vel_magnitude.mean():.4f} {group_data['unit']}/s"
+                    f"      Mean magnitude: {np.nanmean(vel_magnitude):.4f} {group_data['unit']}/s"
                 )
 
             if "translational_acceleration" in group_data["derivatives"]:
@@ -121,10 +121,10 @@ def main():
                 print("    - Translational acceleration (2nd derivative):")
                 print(f"      Shape: {trans_acc.shape}")
                 print(
-                    f"      Magnitude range: [{acc_magnitude.min():.4f}, {acc_magnitude.max():.4f}] {group_data['unit']}/s²"
+                    f"      Magnitude range: [{np.nanmin(acc_magnitude):.4f}, {np.nanmax(acc_magnitude):.4f}] {group_data['unit']}/s²"
                 )
                 print(
-                    f"      Mean magnitude: {acc_magnitude.mean():.4f} {group_data['unit']}/s²"
+                    f"      Mean magnitude: {np.nanmean(acc_magnitude):.4f} {group_data['unit']}/s²"
                 )
 
             # Rotational derivatives
@@ -138,9 +138,9 @@ def main():
                 print("    - Angular velocity (1st rotational derivative):")
                 print(f"      Shape: {ang_vel.shape}")
                 print(
-                    f"      Magnitude range: [{ang_vel_magnitude.min():.4f}, {ang_vel_magnitude.max():.4f}] rad/s"
+                    f"      Magnitude range: [{np.nanmin(ang_vel_magnitude):.4f}, {np.nanmax(ang_vel_magnitude):.4f}] 1/s (dq/dt)"
                 )
-                print(f"      Mean magnitude: {ang_vel_magnitude.mean():.4f} rad/s")
+                print(f"      Mean magnitude: {np.nanmean(ang_vel_magnitude):.4f} 1/s")
 
             if "angular_acceleration" in group_data["derivatives"]:
                 ang_acc = group_data["derivatives"]["angular_acceleration"]
@@ -152,9 +152,9 @@ def main():
                 print("    - Angular acceleration (2nd rotational derivative):")
                 print(f"      Shape: {ang_acc.shape}")
                 print(
-                    f"      Magnitude range: [{ang_acc_magnitude.min():.4f}, {ang_acc_magnitude.max():.4f}] rad/s²"
+                    f"      Magnitude range: [{np.nanmin(ang_acc_magnitude):.4f}, {np.nanmax(ang_acc_magnitude):.4f}] 1/s² (d²q/dt²)"
                 )
-                print(f"      Mean magnitude: {ang_acc_magnitude.mean():.4f} rad/s²")
+                print(f"      Mean magnitude: {np.nanmean(ang_acc_magnitude):.4f} 1/s²")
 
             # Show any other derivatives
             other_derivs = [

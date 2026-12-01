@@ -717,12 +717,7 @@ def _plot_2d_trajectories(
 
         # Plot rotation components if requested
         if plot_rot:
-            euler_angles = np.array(
-                [
-                    R.from_matrix(T_sampled[k, :3, :3]).as_euler("xyz", degrees=True)
-                    for k in range(len(T_sampled))
-                ]
-            )
+            euler_angles = _rotations_to(T_sampled[:, :3, :3], "euler")
 
             for j, (angle, angle_label) in enumerate(
                 [("Roll", "Roll"), ("Pitch", "Pitch"), ("Yaw", "Yaw")]
@@ -773,6 +768,37 @@ def rotations_to_quaternions(rotations: np.ndarray, continuous: bool = False) ->
         for a, b in zip(idx[:-1], idx[1:]):
             if np.dot(out[a], out[b]) < 0.0:
                 out[b] = -out[b]
+    return out
+
+
+def quaternions_to_rotations(quaternions: np.ndarray) -> np.ndarray:
+    """
+    Scalar-first ``(N, 4)`` quaternions to ``(N, 3, 3)`` rotation matrices.
+
+    The inverse of :func:`rotations_to_quaternions`. Rows that are not finite
+    or have zero norm (frames without a pose) become NaN matrices instead of
+    making scipy raise.
+    """
+    quaternions = np.asarray(quaternions, dtype=np.float64).reshape(-1, 4)
+    out = np.full((len(quaternions), 3, 3), np.nan)
+    ok = np.isfinite(quaternions).all(axis=1)
+    ok[ok] = np.linalg.norm(quaternions[ok], axis=1) > 1e-12
+    if np.any(ok):
+        out[ok] = R.from_quat(quaternions[ok][:, [1, 2, 3, 0]]).as_matrix()
+    return out
+
+
+def _rotations_to(rotations: np.ndarray, kind: str, degrees: bool = True) -> np.ndarray:
+    """``(N, 3, 3)`` rotations to ``(N, 3)`` xyz Euler angles or rotation vectors.
+
+    ``kind`` is ``"euler"`` or ``"rotvec"``. Rows without a pose stay NaN.
+    """
+    rotations = np.asarray(rotations, dtype=np.float64)
+    out = np.full((len(rotations), 3), np.nan)
+    ok = np.isfinite(rotations).reshape(len(rotations), -1).all(axis=1)
+    if np.any(ok):
+        rot = R.from_matrix(rotations[ok])
+        out[ok] = rot.as_euler("xyz", degrees=degrees) if kind == "euler" else rot.as_rotvec(degrees=degrees)
     return out
 
 
@@ -1384,7 +1410,7 @@ def load_hdf5_transformations(
         >>> # Access rotational derivatives
         >>> if 'angular_velocity' in group['derivatives']:
         ...     ang_vel = group['derivatives']['angular_velocity']
-        ...     print(f"Max angular velocity: {np.linalg.norm(ang_vel, axis=1).max():.3f} rad/s")
+        ...     print(f"Max |dq/dt|: {np.linalg.norm(ang_vel, axis=1).max():.3f} 1/s")
     """
     filename = Path(filename)
     if not filename.exists():
@@ -1418,15 +1444,8 @@ def load_hdf5_transformations(
                 # Determine format and convert if needed
                 if rotations_data.shape[1] == 4:  # type: ignore # Quaternions (scalar-first format)
                     if as_matrices:
-                        # Convert quaternions to rotation matrices
-                        data["rotations"] = np.array(
-                            [
-                                R.from_quat(
-                                    q[[1, 2, 3, 0]]
-                                ).as_matrix()  # Convert from scalar-first to scipy format
-                                for q in rotations_data  # type: ignore
-                            ]
-                        )
+                        # Convert quaternions to rotation matrices (NaN rows = no pose)
+                        data["rotations"] = quaternions_to_rotations(rotations_data)
                     else:
                         data["rotations"] = rotations_data
                 else:  # Already rotation matrices
@@ -1448,9 +1467,7 @@ def load_hdf5_transformations(
                     N = len(data["translations"])  # type: ignore
                     data["transformations"] = np.zeros((N, 4, 4))
                     # Convert quaternions to matrices for transformations
-                    for i, q in enumerate(data["rotations"]):  # type: ignore
-                        R_mat = R.from_quat(q[[1, 2, 3, 0]]).as_matrix()
-                        data["transformations"][i, :3, :3] = R_mat
+                    data["transformations"][:, :3, :3] = quaternions_to_rotations(data["rotations"])
                     data["transformations"][:, :3, 3] = data["translations"]
                     data["transformations"][:, 3, 3] = 1.0
 
@@ -1773,15 +1790,11 @@ def compare_hdf5_trajectories(
         elif component == "rotations_euler":
             # Convert rotation matrices to Euler angles
             rotations = group_data["rotations"]
-            plot_data = np.array(
-                [R.from_matrix(rot).as_euler("xyz", degrees=True) for rot in rotations]
-            )
+            plot_data = _rotations_to(rotations, "euler")
             unit_str = "deg"
         elif component == "rotations_rotvec":
             rotations = group_data["rotations"]
-            plot_data = np.array(
-                [R.from_matrix(rot).as_rotvec(degrees=True) for rot in rotations]
-            )
+            plot_data = _rotations_to(rotations, "rotvec")
             unit_str = "deg"
         elif component in [
             "translational_velocity",
@@ -1804,11 +1817,11 @@ def compare_hdf5_trajectories(
                     unit_str = f"{unit}/s"
                 else:  # acceleration
                     unit_str = f"{unit}/s²"
-            else:  # angular
+            else:  # rotational: rates of the stored rotation components (dq/dt)
                 if "velocity" in component:
-                    unit_str = "rad/s"
+                    unit_str = "1/s"
                 else:  # acceleration
-                    unit_str = "rad/s²"
+                    unit_str = "1/s²"
         else:
             raise ValueError(f"Unexpected component: {component}")
 
@@ -2118,10 +2131,9 @@ def split_hdf5_by_sub_experiments(
                     "translations", data=translations, compression="gzip"
                 )
 
-                # Convert to quaternions for storage
-                from scipy.spatial.transform import Rotation
-
-                rotations_quat = Rotation.from_matrix(rotations_mat).as_quat()
+                # Quaternions for storage, scalar-first like store_transformations
+                # (rows without a pose stay NaN)
+                rotations_quat = rotations_to_quaternions(rotations_mat)
                 grp.create_dataset("rotations", data=rotations_quat, compression="gzip")
 
                 # Save metadata
@@ -2142,41 +2154,33 @@ def split_hdf5_by_sub_experiments(
                 if len(intervals) > 1 or "derivatives" in group_data:
                     logger.info(f"  Recalculating derivatives for {group_name}")
 
-                    # Calculate translational derivatives
-                    trans_vel = np.gradient(
-                        translations, 1.0 / effective_sample_rate, axis=0
+                    # Same definition and units as store_transformations: per second,
+                    # in the stored translation unit, quaternion-component rates for
+                    # the rotations.
+                    time_s = np.arange(len(sub_transforms), dtype=np.float64) / effective_sample_rate
+                    trans_derivs, rot_derivs = compute_derivatives(
+                        sub_transforms, rot_as_quaternion=True, derivative_order=2, time_s=time_s
                     )
-                    trans_acc = np.gradient(
-                        trans_vel, 1.0 / effective_sample_rate, axis=0
-                    )
-
-                    # Calculate rotational derivatives (using rotation vectors)
-                    rotvecs = Rotation.from_matrix(rotations_mat).as_rotvec()
-
-                    ang_vel = np.gradient(rotvecs, 1.0 / effective_sample_rate, axis=0)
-                    ang_acc = np.gradient(ang_vel, 1.0 / effective_sample_rate, axis=0)
-
-                    # Store derivatives using same format as store_transformations
-                    grp.create_dataset(
-                        "translational_derivative_order_1",
-                        data=trans_vel,
-                        compression="gzip",
-                    )
-                    grp.create_dataset(
-                        "translational_derivative_order_2",
-                        data=trans_acc,
-                        compression="gzip",
-                    )
-                    grp.create_dataset(
-                        "rotational_derivative_order_1",
-                        data=ang_vel,
-                        compression="gzip",
-                    )
-                    grp.create_dataset(
-                        "rotational_derivative_order_2",
-                        data=ang_acc,
-                        compression="gzip",
-                    )
+                    unit_str = grp.attrs["unit"]
+                    grp.attrs["derivative_time_basis"] = "sample_rate"
+                    for order in (1, 2):
+                        suffix = "s" if order == 1 else f"s^{order}"
+                        ds = grp.create_dataset(
+                            f"translational_derivative_order_{order}",
+                            data=trans_derivs[order - 1],
+                            compression="gzip",
+                        )
+                        ds.attrs["unit"] = f"{unit_str}/{suffix}"
+                        ds = grp.create_dataset(
+                            f"rotational_derivative_order_{order}",
+                            data=rot_derivs[order - 1],
+                            compression="gzip",
+                        )
+                        ds.attrs["unit"] = f"1/{suffix}"
+                        ds.attrs["note"] = (
+                            "time derivative of the stored rotation components "
+                            "(unit quaternion w,x,y,z; angular velocity = 2 conj(q) * dq/dt)"
+                        )
 
         output_files[sub_name] = output_file
         logger.info(f"✓ Created: {output_file.name}")
