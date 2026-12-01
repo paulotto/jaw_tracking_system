@@ -300,7 +300,8 @@ python examples/split_hdf5_example.py jaw_motion.h5 config/config.json
 ```
 
 This automatically:
-- Detects frame offset from config (`frame_interval`)
+- Selects the rows through the exported `source_frame` (JTS 1.2.0 and later), or detects the
+  frame offset from the config (`frame_interval`) for older files
 - Splits file into sub-experiments (e.g., chewing, opening/closing)
 - Recalculates derivatives for each segment
 
@@ -317,6 +318,7 @@ info = hlp.inspect_hdf5('jaw_motion.h5', verbose=True)
 data = hlp.load_hdf5_transformations('jaw_motion.h5')
 transforms = data['T_model_origin_mand_landmark_t']['transformations']  # (N, 4, 4)
 derivatives = data['T_model_origin_mand_landmark_t']['derivatives']
+rows = data['T_model_origin_mand_landmark_t']['frame_data']  # source_frame, valid, t_master_us
 
 # Access derivatives with convenient aliases
 trans_vel = derivatives['translational_velocity']      # m/s
@@ -329,10 +331,10 @@ hlp.visualize_hdf5_trajectory('jaw_motion.h5', frame_step=50)
 hlp.compare_hdf5_trajectories('jaw_motion.h5', component='translations')
 hlp.compare_hdf5_trajectories('jaw_motion.h5', component='translational_velocity')
 
-# Split by sub-experiments
+# Split by sub-experiments (intervals in source frame numbers, as in the config)
 output_files = hlp.split_hdf5_by_sub_experiments(
     'jaw_motion.h5',
-    config_file='config/config.json',  # Auto-detects frame_offset
+    config_file='config/config.json',
     output_dir='sub_experiments/'
 )
 

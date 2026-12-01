@@ -49,12 +49,21 @@ if 'translational_velocity' in derivatives:
 if 'translational_acceleration' in derivatives:
     trans_acc = derivatives['translational_acceleration']  # (N, 3)
 
-# Rotational derivatives  
+# Rotational derivatives: rates of the stored rotation components, not rad/s.
+# (N, 4) dq/dt for quaternion exports (the default), (N, 3, 3) for matrix exports.
 if 'angular_velocity' in derivatives:
-    ang_vel = derivatives['angular_velocity']  # (N, 3) or (N, 4)
+    ang_vel = derivatives['angular_velocity']  # (N, 4) in 1/s
 if 'angular_acceleration' in derivatives:
-    ang_acc = derivatives['angular_acceleration']  # (N, 3) or (N, 4)
+    ang_acc = derivatives['angular_acceleration']  # (N, 4) in 1/s^2
+
+# Per-row datasets (JTS 1.2.0 and later): source frame, validity, camera time
+rows = data['T_model_origin_mand_landmark_t']['frame_data']
+valid = rows['valid']                 # True where the row is a measured pose
 ```
+
+A multimodal JTS-MM `session.h5` written with `output.hdf5_append_group` holds the groups under
+that group. Every function here finds them, and the keys are paths such as
+`jts/T_model_origin_mand_landmark_t`.
 
 ### 3. Visualize in 3D
 ```python
@@ -95,10 +104,13 @@ plt.show()
 
 ### 5. Split by sub-experiments
 ```python
+# Intervals are source frame numbers, as in the config. Files of JTS 1.2.0 and
+# later are split through their source_frame dataset, older files by row number.
+
 # Option 1: Direct definition (no frame offset needed)
 sub_exps = {
-    'first_half': [0, 100],
-    'second_half': [100, 200]
+    'first_half': [15300, 15400],
+    'second_half': [15400, 15500]
 }
 output_files = hlp.split_hdf5_by_sub_experiments(
     'jaw_motion.h5',
@@ -106,8 +118,8 @@ output_files = hlp.split_hdf5_by_sub_experiments(
     output_dir='sub_experiments/'
 )
 
-# Option 2: With frame offset (when HDF5 frames don't match interval numbering)
-# Example: HDF5 has frames [0-11700] but sub-experiments use original [15300-27000]
+# Option 2: Files without source_frame (JTS < 1.2.0) with frame offset
+# Example: HDF5 has rows [0-11700] but sub-experiments use original frames [15300-27000]
 sub_exps = {
     'open_close': [15300, 18400],
     'chewing': [24400, 26051]
@@ -119,9 +131,9 @@ output_files = hlp.split_hdf5_by_sub_experiments(
     output_dir='sub_experiments/'
 )
 
-# Option 3: From config file (auto-detects frame_offset)
+# Option 3: From config file
 # Config has: "frame_interval": [15300, 27000]
-# Automatically uses 15300 as offset for sub_experiments
+# Files without source_frame use 15300 as offset for the sub_experiments
 output_files = hlp.split_hdf5_by_sub_experiments(
     'jaw_motion.h5',
     config_file='config/config.json',  # Frame offset auto-detected!

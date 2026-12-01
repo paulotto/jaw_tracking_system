@@ -6,8 +6,8 @@ Qualisys export. The tracking itself is done by
 the jaw kinematics. JTS reads the pose files written by JTS-MM and runs the usual calibration,
 relative motion, registration, smoothing and export on them.
 
-The data source is the module `jts.aruco_camera`. It needs only `h5py` and `numpy`, which are
-JTS dependencies already.
+The data source is the module `jts.aruco_camera`. It needs no packages beyond the JTS
+dependencies.
 
 ---
 
@@ -36,7 +36,19 @@ Frame intervals in the configuration are frame indices of the loaded data, both 
 
 To store the kinematics inside the source file instead of a separate `jaw_motion.h5`, set
 `output.hdf5_append_group` (for example `"jts"`). The trajectory groups are then written to
-`/jts/` of `data_source.filename`, and the other groups of the file stay as they are.
+`/jts/` of `data_source.filename`, and the other groups of the file stay as they are. The
+raw trajectory is then `jts/T_model_origin_mand_landmark_t` of the session. The HDF5 tools of
+JTS find the groups under `/jts` by themselves and skip the other groups of the session.
+
+```python
+import jts.helper as hlp
+
+data = hlp.load_hdf5_transformations("session.h5")   # keys "jts/T_model_origin_mand_landmark_t", ...
+raw = hlp.load_hdf5_transformations("session.h5", "jts/T_model_origin_mand_landmark_t")
+```
+
+Appending works only into an HDF5 data source. With a Qualisys `.mat` file the analysis stops
+with an error before it starts.
 
 ---
 
@@ -44,7 +56,7 @@ To store the kinematics inside the source file instead of a separate `jaw_motion
 
 The layout is detected automatically. A file with `/optical/pose_*` datasets is read as a
 multimodal session, a file with a `bodies/` group as a standalone tracking file. All positions
-are in millimetres. A frame without a pose is stored as NaN, like a Qualisys frame without a
+are in millimeters. A frame without a pose is stored as NaN, like a Qualisys frame without a
 lock.
 
 ### Standalone tracking file
@@ -128,7 +140,9 @@ camera source, the groups contain `t_master_us` as well. It is the acquisition t
 source frame in microseconds, taken from the `t_master_us` timestamps of the source file, and
 NaN for synthetic transition frames. The dataset keeps the name of the source timestamps, so the
 exported time can be compared directly with the other streams of a JTS-MM session. When
-`t_master_us` is present, the derivatives are computed against this time instead of
-`row / sample_rate`, which keeps them correct across dropped frames.
+`t_master_us` is present, the derivatives are computed against this time, which keeps them
+correct across dropped frames. The group attribute `derivative_time_basis` is then
+`"t_master_us"`.
 
-Qualisys exports have no per-frame timestamps, so their groups contain no `t_master_us`.
+Qualisys exports have no per-frame timestamps, so their groups contain no `t_master_us`. Their
+derivatives use `source_frame / sample_rate` (`derivative_time_basis = "source_frame"`).

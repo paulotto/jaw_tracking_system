@@ -1130,7 +1130,7 @@ def derivative_time_axis(
     3. ``row / sample_rate`` (basis ``"sample_rate"``).
 
     Synthetic transition rows (NaN time, source frame ``-1``) are placed by
-    linear interpolation between their real neighbours. A basis whose times
+    linear interpolation between their real neighbors. A basis whose times
     do not increase strictly is skipped.
 
     Returns:

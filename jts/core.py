@@ -1457,7 +1457,8 @@ class JawMotionAnalysis:
         (for example a multimodal JTS-MM ``session.h5``).
 
         Args:
-            output_dir: Directory where HDF5 file will be saved (sidecar mode)
+            output_dir: Directory of ``output.hdf5_filename`` (used when
+                ``output.hdf5_append_group`` is not set)
         """
         output_cfg = self.config.get('output', {})
         append_group = output_cfg.get('hdf5_append_group') or None

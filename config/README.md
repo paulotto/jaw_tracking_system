@@ -187,8 +187,8 @@ with a Qualisys motion capture system.
     "save_plots": false,                  // Save plots as images
     "save_tikz": false,                   // Save plots as TikZ (for LaTeX)
     "csv_filename": "jaw_motion",         // Base name for CSV output
-    "hdf5_filename": "jaw_motion.h5",     // Name for HDF5 output file (sidecar mode)
-    "hdf5_append_group": null,            // If set (e.g. "jts"), append into data_source.filename under that group instead of a new file
+    "hdf5_filename": "jaw_motion.h5",     // HDF5 file written to "directory" when hdf5_append_group is not set
+    "hdf5_append_group": null,            // If set (e.g. "jts"), append into data_source.filename (an HDF5 session) under that group instead of writing hdf5_filename
     "store_quaternions": true,            // Store rotations as quaternions in HDF5
     "derivative_order": 2,                // Maximum derivative order to compute and store
     "scale_factor": 0.001,                // Scale factor for output units (e.g., mm to m)
@@ -207,8 +207,19 @@ with a Qualisys motion capture system.
   at most `transition_frames` of them. If a pose is missing at the edge of an interval, the
   transition starts or ends at the nearest frame with a pose. The exported `source_frame` is
   `-1` for the interpolated rows.
+- **Calibration block.** The calibrated jaws are the entries of `analysis.calibration` with
+  `rigid_bodies` and `points` (`mandibular`, `maxillary`). `mode` and `online_config` are
+  settings of the online calibration and are skipped by the offline calibration.
 - **Output units.** `scale_factor` and `unit` apply to the HDF5 translations, the derivatives
   (in `unit` per second) and the CSV file alike.
+- **HDF5 output.** Without `hdf5_append_group`, the trajectories go to a new file
+  `hdf5_filename` in `directory`. With `hdf5_append_group`, they are appended to the HDF5 data
+  source itself (a JTS-MM `session.h5`) under that group, for example
+  `/jts/T_model_origin_mand_landmark_t`. This needs an HDF5 data source. A Qualisys `.mat`
+  file is rejected before the analysis starts.
+- **Time axis of the derivatives.** The derivatives are taken against the acquisition time
+  `t_master_us` (camera source), else against `source_frame / sample_rate`, so the frames
+  skipped between connected intervals count as time.
 - **Other data sources.** For ArUco camera tracking recorded with
   [JTS-MM](https://github.com/paulotto/jts-mm), set `"type": "aruco_camera"` and see
   [ARUCO_CAMERA.md](../docs/ARUCO_CAMERA.md).
