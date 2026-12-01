@@ -85,17 +85,19 @@ def main():
             f"  Duration: {len(group_data['transformations']) / group_data['sample_rate']:.2f} seconds"
         )
 
-        # Calculate trajectory statistics
+        # Calculate trajectory statistics (frames without a pose are NaN rows)
         translations = group_data["translations"]
+        n_pose = int(np.isfinite(translations).all(axis=1).sum())
+        print(f"  Frames with a pose: {n_pose} of {len(translations)}")
         print("  Translation range:")
         print(
-            f"    X: [{translations[:, 0].min():.2f}, {translations[:, 0].max():.2f}] {group_data['unit']}"
+            f"    X: [{np.nanmin(translations[:, 0]):.2f}, {np.nanmax(translations[:, 0]):.2f}] {group_data['unit']}"
         )
         print(
-            f"    Y: [{translations[:, 1].min():.2f}, {translations[:, 1].max():.2f}] {group_data['unit']}"
+            f"    Y: [{np.nanmin(translations[:, 1]):.2f}, {np.nanmax(translations[:, 1]):.2f}] {group_data['unit']}"
         )
         print(
-            f"    Z: [{translations[:, 2].min():.2f}, {translations[:, 2].max():.2f}] {group_data['unit']}"
+            f"    Z: [{np.nanmin(translations[:, 2]):.2f}, {np.nanmax(translations[:, 2]):.2f}] {group_data['unit']}"
         )
 
         # Check for derivatives

@@ -114,11 +114,12 @@ def main():
     # Create output directory
     output_dir = hdf5_file.parent / "sub_experiments"
 
-    # Split the file - using either config_file or manual sub_experiments
-    # NOTE: When using config_file, frame_offset is automatically detected
-    # from 'analysis.experiment.frame_interval[0]' if present in the config.
-    # This handles cases where HDF5 frames are renumbered (e.g., [0-11700])
-    # but sub-experiments use original frame numbers (e.g., [15300-27000]).
+    # Split the file, using either config_file or manual sub_experiments.
+    # Intervals are source frame numbers. Files of JTS 1.2.0 and later are split
+    # through their per-row source_frame dataset. For older files, whose rows
+    # are renumbered (e.g. [0-11700]) while the sub-experiments use the original
+    # frame numbers (e.g. [15300-27000]), frame_offset is read from
+    # 'analysis.experiment.frame_interval[0]' of the config.
     if config_file_path is not None:
         output_files = hlp.split_hdf5_by_sub_experiments(
             hdf5_file,
@@ -127,8 +128,8 @@ def main():
             copy_all_groups=True,
         )
     else:
-        # Manual mode - you can also specify frame_offset if needed:
-        # frame_offset=15300  # Subtract this from all frame numbers
+        # Manual mode. For files without source_frame you can also pass
+        # frame_offset=15300 (subtracted from all frame numbers).
         output_files = hlp.split_hdf5_by_sub_experiments(
             hdf5_file,
             sub_experiments=sub_experiments,
