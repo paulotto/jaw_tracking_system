@@ -26,7 +26,6 @@ from typing import List, Dict, Tuple, Optional, Union, Any
 from dataclasses import dataclass
 
 from scipy.io import loadmat
-from sklearn.decomposition import PCA
 
 # Import general utilities from helper module
 from . import helper as hlp
@@ -188,7 +187,10 @@ class QualysisData:
         # Determine origin
         origin = np.mean(points, axis=0) if origin_index == -1 else points[origin_index]
 
-        # Center points and compute PCA
+        # Center points and compute PCA. Imported here so loading data and the
+        # rest of JTS work without scikit-learn; only calibration needs it.
+        from sklearn.decomposition import PCA
+
         centered_points = points - origin
         pca = PCA(n_components=3)
         pca.fit(centered_points)

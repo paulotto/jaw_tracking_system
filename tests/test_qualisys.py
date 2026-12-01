@@ -51,6 +51,7 @@ def test_compute_coordinate_system():
     - Ensures the last row is [0, 0, 0, 1] (homogeneous coordinates).
     - Verifies that providing fewer than 3 points raises a ValueError.
     """
+    pytest.importorskip("sklearn")  # PCA landmark frame
     points = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]])
     T = qtm.QualysisData.compute_coordinate_system(points)
     assert T.shape == (4, 4)
