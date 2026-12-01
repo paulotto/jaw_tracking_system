@@ -5,6 +5,8 @@ include CITATION.cff
 include requirements.txt
 include pyproject.toml
 graft config
+# Private configurations next to the template (never part of the sdist)
+exclude config/config_*.json
 graft docs
 graft examples
 graft models
