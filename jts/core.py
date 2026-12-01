@@ -643,6 +643,10 @@ class JawMotionAnalysis:
 
         if data_type == 'qualisys':
             return QualysisMotionCaptureData(self.config['data_source'])
+        elif data_type == 'aruco_camera':
+            # Imported lazily to avoid a circular import (aruco_camera depends on core).
+            from . import aruco_camera as acam
+            return acam.ArucoCameraMotionCaptureData(self.config['data_source'])
         else:
             raise ValueError(f"Unsupported data source type: {data_type}")
 
