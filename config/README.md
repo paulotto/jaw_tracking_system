@@ -113,69 +113,69 @@ with a Qualisys motion capture system.
         "method": "cubic",                // Interpolation method: "linear", "cubic", "slerp", "hermite", "none"
         "transition_frames": 10,          // Maximum number of interpolated frames between two intervals
         "connect_intervals": true         // Whether to connect intervals with interpolation
-      },
-        
-      "relative_motion": {                // Relative motion configuration
-        "reference_body": "HP",           // Reference rigid body (e.g., maxillary head)
-        "moving_body": "MP"               // Moving rigid body (e.g., mandibular point)
-      },
-        
-      "coordinate_transform": {           // Coordinate system registration
-        "enabled": true,                  // Whether to perform coordinate transformation
-        "calibration_type": "maxillary",  // Which calibration points to use for registration
-        "model_points": [                 // Model points paired in order with the calibration points in model coordinates (incisor, left molar, right molar)
-          [-0.244678, -109.416, 101.356],
-          [23.6189, -106.201, 73.9031],
-          [-24.0445, -106.078, 74.1795]
-        ]
-      },
-        
-      "smoothing": {                      // Trajectory smoothing settings
-        "enabled": true,                  // Whether to apply smoothing
-        "window_length": 11,              // Window length for Savitzky-Golay filter
-        "poly_order": 3                   // Polynomial order for filter
-      },
-        
-      "coordinate_origin_index": 0        // Index of calibration point to use as origin (0 = incisor)
+      }
     },
       
-    "visualization": {                    // Visualization settings
-      "raw_data": true,                   // Show raw data plots
-      "raw_data_3d": false,               // Show raw data in 3D
-      "calibration_transforms": true,     // Visualize calibration transformations
-      "relative_marker_motion": true,     // Show relative marker motion plots
-      "landmark_motion": true,            // Show landmark motion plots
-      "final_trajectory": true,           // Show final trajectory plots
-      "plot_2d_components": true,         // Plot 2D trajectory components
-      "plot_export_only": true,           // Only plot the trajectory to be exported
-      "plot_rot_3d": false,               // Show 3D rotation visualization
-      "show_plots": true,                 // Whether to display plots (interactive)
-      "use_tex_font": false,              // Use LaTeX fonts in plots
+    "relative_motion": {                  // Relative motion configuration
+      "reference_body": "HP",             // Reference rigid body (e.g., maxillary head)
+      "moving_body": "MP"                 // Moving rigid body (e.g., mandibular point)
+    },
+      
+    "coordinate_transform": {             // Coordinate system registration
+      "enabled": true,                    // Whether to perform coordinate transformation
+      "calibration_type": "maxillary",    // Which calibration points to use for registration
+      "model_points": [                   // Model points paired in order with the calibration points in model coordinates (incisor, left molar, right molar)
+        [-0.244678, -109.416, 101.356],
+        [23.6189, -106.201, 73.9031],
+        [-24.0445, -106.078, 74.1795]
+      ]
+    },
+      
+    "smoothing": {                        // Trajectory smoothing settings
+      "enabled": true,                    // Whether to apply smoothing
+      "window_length": 11,                // Window length for Savitzky-Golay filter
+      "poly_order": 3                     // Polynomial order for filter
+    },
+      
+    "coordinate_origin_index": 0          // Index of calibration point to use as origin (0 = incisor)
+  },
+    
+  "visualization": {                      // Visualization settings
+    "raw_data": true,                     // Show raw data plots
+    "raw_data_3d": false,                 // Show raw data in 3D
+    "calibration_transforms": true,       // Visualize calibration transformations
+    "relative_marker_motion": true,       // Show relative marker motion plots
+    "landmark_motion": true,              // Show landmark motion plots
+    "final_trajectory": true,             // Show final trajectory plots
+    "plot_2d_components": true,           // Plot 2D trajectory components
+    "plot_export_only": true,             // Only plot the trajectory to be exported
+    "plot_rot_3d": false,                 // Show 3D rotation visualization
+    "show_plots": true,                   // Show the figures during the analysis (jts-analysis --plot sets it)
+    "use_tex_font": false,                // Render the plots with LaTeX fonts, needs LaTeX (jts-analysis --latex sets it)
+      
+    "plot_style": {                       // Plot style parameters
+      "sample_rate": 10,                  // Subsampling rate for plotting
+      "linewidth": 1.5,                   // Line width for plots
+      "axes_label_fontsize": 12,          // Font size for axes labels
+      "axes_tick_fontsize": 10,           // Font size for axes ticks
+      "title_fontsize": 14,               // Font size for title
+      "legend_fontsize": 10,              // Font size for legend
+      "figure_size": [12, 8],             // Figure size (width, height) in inches
+      "labelpad_scale": 0.7,              // Scale factor for label padding
         
-      "plot_style": {                     // Plot style parameters
-        "sample_rate": 10,                // Subsampling rate for plotting
-        "linewidth": 1.5,                 // Line width for plots
-        "axes_label_fontsize": 12,        // Font size for axes labels
-        "axes_tick_fontsize": 10,         // Font size for axes ticks
-        "title_fontsize": 14,             // Font size for title
-        "legend_fontsize": 10,            // Font size for legend
-        "figure_size": [12, 8],           // Figure size (width, height) in inches
-        "labelpad_scale": 0.7,            // Scale factor for label padding
-          
-        "view_3d": {                      // 3D view settings
-          "elev": 30,                     // Elevation angle
-          "azim": 0,                      // Azimuth angle
-          "roll": 0,                      // Roll angle
-          "vertical_axis": "y"            // Vertical axis
-        },
-          
-        "colors": ["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple", "tab:brown"], // Color palette
-        "line_styles": ["-", "--", "-.", ":"], // Line styles
-          
-        "grid": {                         // Grid settings
-          "enabled": true,                // Enable grid
-          "alpha": 0.3                    // Grid transparency
-        }
+      "view_3d": {                        // 3D view settings
+        "elev": 30,                       // Elevation angle
+        "azim": 0,                        // Azimuth angle
+        "roll": 0,                        // Roll angle
+        "vertical_axis": "y"              // Vertical axis
+      },
+        
+      "colors": ["tab:blue", "tab:orange", "tab:green", "tab:red", "tab:purple", "tab:brown"], // Color palette
+      "line_styles": ["-", "--", "-.", ":"], // Line styles
+        
+      "grid": {                           // Grid settings
+        "enabled": true,                  // Enable grid
+        "alpha": 0.3                      // Grid transparency
       }
     }
   },

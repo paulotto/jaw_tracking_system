@@ -168,3 +168,25 @@ def test_template_sub_experiments_lie_in_the_experiment_interval():
         intervals = intervals if isinstance(intervals[0], list) else [intervals]
         for a, b in intervals:
             assert start <= a <= b <= end, (name, a, b)
+
+
+def _key_paths(node, prefix=""):
+    paths = set()
+    if isinstance(node, dict):
+        for key, value in node.items():
+            path = f"{prefix}.{key}" if prefix else key
+            paths |= {path} | _key_paths(value, path)
+    return paths
+
+
+def test_commented_example_in_config_readme_has_the_template_layout():
+    """The example in config/README.md, without its comments, nests every key like
+    config.json (it only adds output.hdf5_append_group)."""
+    import re
+
+    text = (TEMPLATE.parent / "README.md").read_text()
+    block = text.split("```json\n", 1)[1].split("\n```", 1)[0]
+    example = json.loads("\n".join(re.sub(r"\s+//.*$", "", line) for line in block.split("\n")))
+    template = json.loads(TEMPLATE.read_text())
+    assert _key_paths(template) - _key_paths(example) == set()
+    assert _key_paths(example) - _key_paths(template) == {"output.hdf5_append_group"}
