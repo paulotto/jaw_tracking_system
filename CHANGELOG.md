@@ -147,9 +147,11 @@ following outputs and behaviors change.
   the Welch spectra use each run of frames with a pose. Runs too short for the filter are left
   out with a warning, and data without any run long enough raises a `ValueError` that says so.
 - **Camera source.** If the `/optical` pose datasets and `t_master_us` differ in length, a
-  warning lists them and every body keeps the rows that all of them have. The trigger period
-  estimated from the row times (without trigger information) is no longer biased by rows that
-  arrive early or late or by frequent two-period steps.
+  warning lists them and every body keeps the rows that all of them have. Without trigger
+  times and ids, the trigger period is fitted to the row times by least squares, also when a
+  nominal rate is given. Single rows that arrive early or late, frequent two-period steps, stamps
+  rounded to whole microseconds and a nominal rate slightly off the real one no longer move rows
+  to the wrong frame. Rows more than a quarter period off the grid are named in a warning.
 - **Command line.** `visualization.show_plots` and `visualization.use_tex_font` are read (see
   Upgrade Notes). `--plot` and `--latex` set them. Without a LaTeX installation, a warning is
   logged and the default fonts are used.

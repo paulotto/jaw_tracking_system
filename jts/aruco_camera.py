@@ -472,14 +472,12 @@ class ArucoCameraMotionCaptureData(MotionCaptureData):
 
 def _estimate_period_us(t_us: np.ndarray) -> Optional[float]:
     """
-    Frame period from row stamps with missing rows.
+    First guess of the frame period from row stamps with missing rows.
 
-    The typical step is the median row spacing. When frames are dropped so
-    often that steps of two or three periods dominate the median, the step is
-    taken from the cluster of rows spaced by a half or a third of it (if that
-    cluster holds at least a fifth of the steps). The period is then
-    ``span / round(span / step)``, so rows that came early or late by part of
-    a period do not bias it. Rows closer than half a period are logged.
+    The guess is the median row spacing. When frames are dropped so often that
+    steps of two or three periods dominate the median, it is taken from the
+    cluster of rows spaced by a half or a third of the median (if that cluster
+    holds at least a fifth of the steps). :func:`_fit_grid` refines it.
     """
     t = np.asarray(t_us, dtype=np.float64)
     t = t[np.isfinite(t)]
@@ -495,30 +493,73 @@ def _estimate_period_us(t_us: np.ndarray) -> Optional[float]:
         if near.mean() >= 0.2:
             step = float(np.median(d[near]))
             break
-    span = float(t.max() - t.min())
-    n_steps = max(int(np.round(span / step)), 1)
-    period = span / n_steps
-    close = int(np.sum(d < 0.5 * period))
-    if close:
-        logger.warning(
-            f"{close} optical row pairs are closer than half the estimated frame period "
-            f"({period:.1f} us)"
-        )
-    return period
+    return step
 
 
-def _session_period_us(f: h5py.File, t_rows: np.ndarray) -> Optional[float]:
-    """Trigger period: /triggers stamps+ids, /triggers@rate_hz, mcu config, rows."""
+def _fit_grid(t_us: np.ndarray, period_us: float) -> Tuple[np.ndarray, float, float]:
+    """
+    Frame number of each row, period and origin of the trigger grid ``t = t0 + k * period``.
+
+    1. Each step between two rows is unwrapped to a whole number of periods
+       ``m >= 1`` with the current period. The period becomes the summed
+       length of the steps that lie within 0.4 periods of their whole number,
+       divided by their summed number of periods (three rounds). The stamp
+       errors of single rows cancel in this sum, so a period guess that is
+       slightly off (a nominal rate, the median of rounded stamps) does not
+       accumulate over a long recording.
+    2. ``t0`` and the period are fitted by least squares to the row times and
+       their frame numbers ``k = round((t - t0) / period)``. Rows more than a
+       quarter period off the line are left out of the fit. The frame numbers
+       and the fit are updated until the frame numbers no longer change.
+
+    Returns:
+        ``(k, period_us, t0_us)`` with ``k[0] == 0``.
+    """
+    t = np.asarray(t_us, dtype=np.float64)
+    d = np.diff(t)
+    period = float(period_us)
+    for _ in range(3):
+        m = np.round(d / period)
+        clean = (m >= 1) & (np.abs(d - m * period) <= 0.4 * period)
+        if not clean.any():
+            break
+        period = float(d[clean].sum() / m[clean].sum())
+
+    t0 = float(t[0])
+    k = np.round((t - t0) / period).astype(np.int64)
+    for _ in range(10):
+        use = np.abs(t - (t0 + k * period)) <= 0.25 * period
+        if use.sum() < 2:
+            use[:] = True
+        A = np.column_stack([np.ones(int(use.sum())), k[use].astype(np.float64)])
+        (t0, period), *_ = np.linalg.lstsq(A, t[use], rcond=None)
+        t0, period = float(t0), float(period)
+        k_new = np.round((t - t0) / period).astype(np.int64)
+        k_new -= k_new[0]
+        if np.array_equal(k_new, k):
+            break
+        k = k_new
+    return k, period, t0
+
+
+def _session_period_us(f: h5py.File, t_rows: np.ndarray) -> Tuple[Optional[float], bool]:
+    """
+    Trigger period and whether it is measured.
+
+    The period of the /triggers stamps and ids is measured. Otherwise the
+    nominal rate of /triggers@rate_hz or of the mcu config, else the row
+    spacing, is a first guess that :func:`_fit_grid` refines with the rows.
+    """
     if "triggers" in f:
         g = f["triggers"]
         if "t_master_us" in g and "trigger_id" in g:
             t = np.asarray(g["t_master_us"][()], dtype=np.float64)
             ids = np.asarray(g["trigger_id"][()], dtype=np.float64)
             if t.size >= 2 and ids.shape == t.shape and ids[-1] > ids[0]:
-                return float((t[-1] - t[0]) / (ids[-1] - ids[0]))
+                return float((t[-1] - t[0]) / (ids[-1] - ids[0])), True
         rate = g.attrs.get("rate_hz")
         if rate:
-            return 1e6 / float(rate)
+            return 1e6 / float(rate), False
     if "meta" in f and "mcu_config_json" in f["meta"].attrs:
         try:
             cfg = json.loads(_as_str(f["meta"].attrs["mcu_config_json"]))
@@ -526,30 +567,49 @@ def _session_period_us(f: h5py.File, t_rows: np.ndarray) -> Optional[float]:
         except (ValueError, AttributeError):
             rate = None
         if rate:
-            return 1e6 / float(rate)
-    return _estimate_period_us(t_rows)
+            return 1e6 / float(rate), False
+    return _estimate_period_us(t_rows), False
 
 
 def _trigger_grid(f: h5py.File, t_rows: np.ndarray) -> Optional[Tuple[np.ndarray, float]]:
     """``(row_frame, period_us)``: grid index per optical row (-1 = dropped).
 
-    ``row_frame = round((t - t_rows[0]) / period)``. Returns ``None`` (keep the
-    row layout) when no sane period is available.
+    With a measured trigger period, ``row_frame = round((t - t_rows[0]) / period)``.
+    Otherwise period and frame numbers come from :func:`_fit_grid`. Rows more
+    than a quarter period off the grid are named in a warning. Returns
+    ``None`` (keep the row layout) when no sane period is available.
     """
     t = np.asarray(t_rows, dtype=np.float64)
     if t.size < 2 or not np.isfinite(t).all() or np.any(np.diff(t) < 0):
         logger.warning("optical t_master_us is not finite and sorted, frames stay row-indexed")
         return None
-    period = _session_period_us(f, t)
+    period, measured = _session_period_us(f, t)
     if not period or period <= 0.0:
         return None
-    row_frame = np.round((t - t[0]) / period).astype(np.int64)
+    if measured:
+        t0 = float(t[0])
+        row_frame = np.round((t - t0) / period).astype(np.int64)
+    else:
+        row_frame, period, t0 = _fit_grid(t, period)
     if row_frame[-1] + 1 > 20 * t.size + 1000:
         logger.warning(
             f"trigger grid would have {row_frame[-1] + 1} frames for {t.size} optical "
             f"rows (period {period:.1f} us), frames stay row-indexed"
         )
         return None
+    off = np.abs(t - (t0 + row_frame * period))
+    n_off = int(np.sum(off > 0.25 * period))
+    if n_off:
+        logger.warning(
+            f"{n_off} optical rows lie more than a quarter period off the trigger grid "
+            f"(up to {off.max():.0f} us, period {period:.1f} us), check their times"
+        )
+    close = int(np.sum(np.diff(t) < 0.5 * period))
+    if close:
+        logger.warning(
+            f"{close} optical row pairs are closer than half the estimated frame period "
+            f"({period:.1f} us)"
+        )
     dup = np.flatnonzero(np.diff(row_frame) == 0) + 1
     if dup.size:
         logger.warning(f"{dup.size} optical rows share a trigger slot, keeping the first")

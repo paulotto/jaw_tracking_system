@@ -211,3 +211,62 @@ def test_optical_datasets_of_different_length_warn(tmp_path, caplog, with_time):
     for body in ("HP", "MP", "CT"):
         assert data.rigid_bodies[body].positions.shape[0] == 3
     assert data.frames == 3
+
+
+def _rows_on_grid(n, period, drop, jitter, seed=0):
+    """Row stamps (whole us) of a grid with dropped frames and stamp jitter."""
+    rng = np.random.default_rng(seed)
+    keep = np.flatnonzero(rng.random(n) >= drop)
+    keep = np.r_[0, keep[keep > 0]]
+    t = 1e9 + keep * period + rng.uniform(-jitter, jitter, keep.size)
+    t[0] = 1e9
+    return np.round(t), keep
+
+
+@pytest.mark.parametrize("n, period, drop, jitter", [
+    (54000, 1e6 / 30, 0.01, 0.0),   # 30 min at 30 Hz, whole-us stamps, 1 % dropped frames
+    (3000, 5000.0, 0.10, 250.0),     # 15 s at 200 Hz, 10 % dropped, +-5 % stamp jitter
+], ids=["30Hz_30min_rounded", "200Hz_jitter"])
+def test_period_fit_without_trigger_information(tmp_path, n, period, drop, jitter):
+    """No /triggers and no rate: every row lands on its frame of the grid.
+
+    The median step of rounded or jittered stamps is off by more than 1/(2N)
+    of a period, which shifted most rows of a long recording by one frame.
+    """
+    t, keep = _rows_on_grid(n, period, drop, jitter)
+    path = tmp_path / "s.h5"
+    _write_optical(path, t.astype(np.uint64))
+    data = acam.ArucoCameraData(str(path))
+    np.testing.assert_array_equal(data.timestamps["row_frame"], keep)
+    assert data.grid_period_us == pytest.approx(period, rel=1e-6)
+    assert data.frames == keep[-1] + 1
+
+
+@pytest.mark.parametrize("where", ["triggers_rate_hz", "mcu_config"])
+def test_nominal_rate_is_fitted_to_the_rows(tmp_path, where):
+    """A nominal 30 Hz (33333.33 us) against real triggers at 33333 us: no drift."""
+    n = 60000
+    keep = np.setdiff1d(np.arange(n), np.arange(100, n, 997))
+    path = tmp_path / "s.h5"
+    _write_optical(path, (keep * PERIOD_US).astype(np.uint64))
+    with h5py.File(path, "a") as f:
+        if where == "mcu_config":
+            f["meta"].attrs["mcu_config_json"] = json.dumps({"trigger": {"rate_hz": 30}})
+        else:
+            f.create_group("triggers").attrs["rate_hz"] = 30.0
+    data = acam.ArucoCameraData(str(path))
+    np.testing.assert_array_equal(data.timestamps["row_frame"], keep)
+    assert data.grid_period_us == pytest.approx(PERIOD_US, rel=1e-9)
+
+
+def test_rows_off_the_grid_are_named_in_a_warning(tmp_path, caplog):
+    """A residual above a quarter period is reported, the other rows stay on the grid."""
+    t = np.arange(40) * 10_000
+    t[20] += 3_000
+    path = tmp_path / "s.h5"
+    _write_optical(path, t)
+    with caplog.at_level(logging.WARNING):
+        data = acam.ArucoCameraData(str(path))
+    assert "1 optical rows lie more than a quarter period off the trigger grid" in caplog.text
+    np.testing.assert_array_equal(data.timestamps["row_frame"], np.arange(40))
+    assert data.grid_period_us == pytest.approx(10_000, rel=1e-9)

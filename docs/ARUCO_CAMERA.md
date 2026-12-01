@@ -123,14 +123,20 @@ dropped has no row. JTS therefore places the rows on the camera trigger grid, so
 index always stands for the same time step.
 
 - frame `k` is the trigger at `t0 + k * period`, where `t0` is the time of the first row,
-- the period comes from `/triggers` (times and ids), else from `/triggers` attribute `rate_hz`,
-  else from `meta.mcu_config_json`, else it is estimated from the row times,
+- the period comes from `/triggers` (times and ids). Without them it is fitted to the row
+  times, starting from the `/triggers` attribute `rate_hz`, else from `meta.mcu_config_json`,
+  else from the row spacing,
 - frames without a row get NaN poses and the nominal trigger time.
 
-The estimate from the row times takes the typical row spacing, and the spacing of a half or a
-third of it when dropped frames make two- or three-period steps the most common ones. The
-period is then the time span of the rows divided by the whole number of such steps in it, so
-rows that arrive early or late do not bias it. Rows closer than half a period are logged.
+The fit starts from the nominal rate or, without one, from the typical row spacing (the spacing
+of a half or a third of it when dropped frames make two- or three-period steps the most common
+ones). Each step between two rows is counted in whole periods, and the period becomes the summed
+length of these steps divided by the summed count, so the stamp errors of single rows cancel.
+Then the period and the time of frame 0 are fitted by least squares to the row times and their
+frame numbers, without the rows that lie more than a quarter period off. A nominal rate that
+differs slightly from the real trigger rate, or stamps rounded to whole microseconds, therefore
+do not move the late rows of a long recording to the wrong frame. A warning names the rows that
+lie more than a quarter period off the grid, and rows closer than half a period are logged.
 
 The frame rate of the loaded data is then the trigger rate. Files without `/optical/t_master_us`
 and standalone files keep one frame per row.
