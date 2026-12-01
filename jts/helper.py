@@ -334,13 +334,38 @@ class TransformationFilter:
         if transformations.ndim != 3 or transformations.shape[1:] != (4, 4):
             raise ValueError("Input must have shape (N, 4, 4)")
 
-        # Decompose into translations and rotations
-        translations = transformations[:, :3, 3]
-        rotations = transformations[:, :3, :3]
+        ok = np.isfinite(transformations).reshape(len(transformations), -1).all(axis=1)
+        if ok.all():
+            return self._smooth_block(transformations, self.window_length)
 
-        # Smooth components separately
-        smoothed_translations = self._smooth_translations(translations)
-        smoothed_rotations = self._smooth_rotations(rotations)
+        # Lost tracking: smooth each run of finite poses on its own and keep
+        # the holes NaN (the filter must not smear across them). Runs shorter
+        # than the window use the largest odd window that fits, or stay raw.
+        smoothed = np.full(transformations.shape, np.nan)
+        edges = np.flatnonzero(np.diff(np.r_[0, ok.astype(np.int8), 0]))
+        for a, b in zip(edges[::2], edges[1::2]):
+            n = b - a
+            window = min(self.window_length, n if n % 2 else n - 1)
+            if window > self.poly_order:
+                smoothed[a:b] = self._smooth_block(transformations[a:b], window)
+            else:
+                smoothed[a:b] = transformations[a:b]
+        return smoothed
+
+    def _smooth_block(self, transformations: np.ndarray, window: int) -> np.ndarray:
+        """Savitzky-Golay over one gap-free block with the given window."""
+        full = self.window_length
+        self.window_length = window
+        try:
+            # Decompose into translations and rotations
+            translations = transformations[:, :3, 3]
+            rotations = transformations[:, :3, :3]
+
+            # Smooth components separately
+            smoothed_translations = self._smooth_translations(translations)
+            smoothed_rotations = self._smooth_rotations(rotations)
+        finally:
+            self.window_length = full
 
         # Reconstruct transformation matrices
         smoothed = np.zeros_like(transformations)
