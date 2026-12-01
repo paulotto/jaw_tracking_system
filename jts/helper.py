@@ -1099,8 +1099,14 @@ def check_frame_dataset_name(key: str) -> None:
 
     Raises:
         ValueError: For ``translations``, ``rotations``, ``transformations``
-            and the derivative datasets (``*_derivative_order_*``).
+            and the derivative datasets (``*_derivative_order_*``), and for a
+            name that is empty or contains ``/`` (it would create a nested
+            group that the readers and the split do not carry over).
     """
+    if not isinstance(key, str) or not key or "/" in key or key in (".", ".."):
+        raise ValueError(
+            f"frame dataset name {key!r} must be a plain dataset name (not empty, no '/')"
+        )
     if key in _TRAJECTORY_DATASETS or "_derivative_order_" in key:
         raise ValueError(
             f"frame dataset name '{key}' is reserved for the trajectory datasets of a group"

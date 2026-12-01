@@ -259,6 +259,14 @@ def test_store_rejects_reserved_frame_dataset(tmp_path):
     _store(tmp_path / "r.h5", T, {"gap_filled": np.zeros(5, dtype=bool)})  # extra name is fine
 
 
+@pytest.mark.parametrize("key", ["extra/gap_filled", "/gap_filled", "", "."])
+def test_store_rejects_frame_dataset_names_that_are_not_plain(tmp_path, key):
+    """A '/' would write a nested group that the readers and the split lose."""
+    T = _constant_velocity(np.arange(5) / RATE)
+    with pytest.raises(ValueError, match="plain dataset name"):
+        _store(tmp_path / "r.h5", T, {key: np.zeros(5)})
+
+
 @pytest.mark.parametrize("source", [{"type": "qualisys", "filename": "rec.mat"},
                                     {"type": "aruco_camera", "filename": "rec.mat"}])
 def test_append_group_rejects_mat_source_up_front(monkeypatch, source):
