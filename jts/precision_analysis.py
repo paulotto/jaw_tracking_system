@@ -201,11 +201,8 @@ class JawMotionPrecisionAnalyzer:
             if 'rotations' in group:  # type: ignore
                 rot_data = group['rotations'][:]  # type: ignore
                 if rot_data.shape[-1] == 4:  # Quaternions  # type: ignore
-                    # Convert to rotation matrices
-                    rotations = np.array([
-                        R.from_quat(rot_data[i, [1, 2, 3, 0]]).as_matrix()  # type: ignore
-                        for i in range(len(rot_data))  # type: ignore
-                    ])
+                    # Scalar-first to rotation matrices, NaN rows (no pose) stay NaN
+                    rotations = hlp.quaternions_to_rotations(rot_data)
                 else:  # Already matrices
                     rotations = rot_data
             else:

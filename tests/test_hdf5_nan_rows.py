@@ -78,3 +78,44 @@ def test_split_writes_scalar_first_quaternions_and_export_units(tmp_path):
     np.testing.assert_allclose(v[12:18, 0], 0.05, rtol=1e-9)
     loaded = hlp.load_hdf5_transformations(out["part"])["g"]["transformations"]
     np.testing.assert_allclose(loaded[-1, :3, :3], T[24, :3, :3], atol=1e-12)
+
+
+def _gap_file(path, n=30):
+    """Export with a missing first frame and a gap, written with per-row datasets."""
+    T = _trajectory(n, nan_rows=(0, 4, 5, 8))
+    frames = np.r_[np.arange(0, 10), [-1, -1], np.arange(40, 40 + n - 12)]
+    hlp.store_transformations([T], [RATE], path, group_names=["g"], derivative_order=2,
+                              frame_datasets=[{"source_frame": frames}])
+    return T, frames
+
+
+def test_visualize_hdf5_trajectory_with_gaps(tmp_path):
+    import matplotlib.pyplot as plt
+
+    _gap_file(tmp_path / "g.h5")
+    fig, ax = hlp.visualize_hdf5_trajectory(tmp_path / "g.h5", frame_step=4)
+    for lim in (ax.get_xlim(), ax.get_ylim(), ax.get_zlim()):
+        assert np.isfinite(lim).all() and lim[1] > lim[0]
+    plt.close(fig)
+
+
+def test_plot_trajectories_3d_arrows_with_gaps():
+    import matplotlib.pyplot as plt
+
+    T = _trajectory(nan_rows=(0, 4, 5))
+    fig, ax = hlp.plot_trajectories([T], plot_rot=True, sample_rate=1, axes_label_fontsize=10)
+    segments = [np.asarray(c._segments3d) for c in ax.collections if hasattr(c, "_segments3d")]
+    assert segments, "no frame arrows drawn"
+    for seg in segments:
+        assert np.isfinite(seg).all()
+    plt.close(fig)
+
+
+def test_precision_analysis_loads_gaps(tmp_path):
+    from jts.precision_analysis import JawMotionPrecisionAnalyzer
+
+    T, _ = _gap_file(tmp_path / "g.h5")
+    loaded, rate, _meta = JawMotionPrecisionAnalyzer.load_hdf5_data(tmp_path / "g.h5", "g")
+    assert rate == RATE
+    assert np.isnan(loaded[4, :3, :3]).all()
+    np.testing.assert_allclose(loaded[6, :3, :3], T[6, :3, :3], atol=1e-12)

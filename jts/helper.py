@@ -432,6 +432,18 @@ class TransformationFilter:
 # Visualization utilities
 
 
+def _finite_rows(points: np.ndarray) -> np.ndarray:
+    """Rows of ``points`` (N, ...) whose entries are all finite (frames with a pose)."""
+    points = np.asarray(points, dtype=np.float64)
+    return points[np.isfinite(points.reshape(len(points), -1)).all(axis=1)]
+
+
+def _finite_extent(points: np.ndarray) -> float:
+    """Largest coordinate range of the finite rows of ``points`` (N, 3), 0 without any."""
+    finite = _finite_rows(points)
+    return float(np.ptp(finite, axis=0).max()) if len(finite) else 0.0
+
+
 def plot_trajectories(
     T_list: List[np.ndarray],
     title: str = "Trajectory",
@@ -605,10 +617,9 @@ def _plot_3d_trajectories(
     # Enable better 3D rotation
     # enable_better_3d_rotation(ax)
 
-    # Compute scaling for rotation vectors
+    # Compute scaling for rotation vectors (frames without a pose are NaN)
     all_positions = np.vstack([T[:, :3, 3] for T in T_list])
-    max_range = np.ptp(all_positions, axis=0).max()
-    vector_scale = max_range * 0.05
+    vector_scale = (_finite_extent(all_positions) or 1.0) * 0.05
 
     for i, T in enumerate(T_list):
         label = labels[i] if labels else f"Trajectory {i + 1}"
@@ -632,6 +643,8 @@ def _plot_3d_trajectories(
             for j in range(0, len(T_sampled), step):
                 pos = positions[j]
                 rot = T_sampled[j, :3, :3]
+                if not (np.isfinite(pos).all() and np.isfinite(rot).all()):
+                    continue  # no pose in this frame
 
                 # Plot coordinate axes
                 for k, color in enumerate(["r", "g", "b"]):
@@ -1723,19 +1736,16 @@ def visualize_hdf5_trajectory(
     fig = plt.figure(figsize=(12, 9))
     ax = fig.add_subplot(111, projection="3d")
 
-    # Extract trajectory
+    # Extract trajectory (rows without a pose are NaN and leave gaps in the line)
     trajectory = T_t[:, :3, 3]
+    finite = _finite_rows(trajectory)
+    if not len(finite):
+        raise ValueError(f"Group '{group_name}' has no frame with a pose")
 
     # Auto-scale frame size based on trajectory extent
     if frame_scale is None or frame_scale <= 0:
         # Calculate trajectory range (max extent in any dimension)
-        trajectory_range = np.array(
-            [
-                trajectory[:, 0].max() - trajectory[:, 0].min(),
-                trajectory[:, 1].max() - trajectory[:, 1].min(),
-                trajectory[:, 2].max() - trajectory[:, 2].min(),
-            ]
-        ).max()
+        trajectory_range = _finite_extent(trajectory) or 1.0
 
         # Set frame scale to 2-5% of trajectory range
         frame_scale = trajectory_range * 0.03
@@ -1755,11 +1765,11 @@ def visualize_hdf5_trajectory(
         alpha=0.7,
     )
 
-    # Plot start and end points
+    # Plot start and end points (first and last frame with a pose)
     ax.scatter(
-        *trajectory[0], color="green", s=100, label="Start", marker="o", zorder=10
+        *finite[0], color="green", s=100, label="Start", marker="o", zorder=10
     )
-    ax.scatter(*trajectory[-1], color="red", s=100, label="End", marker="s", zorder=10)
+    ax.scatter(*finite[-1], color="red", s=100, label="End", marker="s", zorder=10)
 
     # Plot coordinate frames
     if show_frames and frame_step > 0:
@@ -1767,6 +1777,8 @@ def visualize_hdf5_trajectory(
         for idx in frame_indices:
             origin = T_t[idx, :3, 3]
             R_mat = T_t[idx, :3, :3]
+            if not (np.isfinite(origin).all() and np.isfinite(R_mat).all()):
+                continue  # no pose in this frame
 
             # Draw coordinate axes
             colors = ["r", "g", "b"]
@@ -1794,21 +1806,10 @@ def visualize_hdf5_trajectory(
     ax.legend()
     ax.grid(True, alpha=0.3)
 
-    # Equal aspect ratio
-    max_range = (
-        np.array(
-            [
-                trajectory[:, 0].max() - trajectory[:, 0].min(),
-                trajectory[:, 1].max() - trajectory[:, 1].min(),
-                trajectory[:, 2].max() - trajectory[:, 2].min(),
-            ]
-        ).max()
-        / 2.0
-    )
+    # Equal aspect ratio (over the frames with a pose)
+    max_range = (_finite_extent(trajectory) or 1.0) / 2.0
 
-    mid_x = (trajectory[:, 0].max() + trajectory[:, 0].min()) * 0.5
-    mid_y = (trajectory[:, 1].max() + trajectory[:, 1].min()) * 0.5
-    mid_z = (trajectory[:, 2].max() + trajectory[:, 2].min()) * 0.5
+    mid_x, mid_y, mid_z = (finite.max(axis=0) + finite.min(axis=0)) * 0.5
 
     ax.set_xlim(mid_x - max_range, mid_x + max_range)
     ax.set_ylim(mid_y - max_range, mid_y + max_range)
@@ -1913,7 +1914,6 @@ def compare_hdf5_trajectories(
 
     # Get unit from first group
     unit = data[group_names[0]]["unit"]
-    sample_rate = data[group_names[0]]["sample_rate"]
 
     # Plot each group
     colors = plt.cm.tab10(np.linspace(0, 1, len(group_names)))  # type: ignore
@@ -1963,8 +1963,11 @@ def compare_hdf5_trajectories(
         else:
             raise ValueError(f"Unexpected component: {component}")
 
-        # Time vector
-        time = np.arange(len(plot_data)) / sample_rate
+        # Time vector: acquisition time, else source frame, else row index
+        fd = group_data.get("frame_data", {})
+        time, _basis = derivative_time_axis(
+            len(plot_data), group_data["sample_rate"], fd.get("t_master_us"), fd.get("source_frame")
+        )
 
         # Plot each component
         for i, (ax, label) in enumerate(zip(axes, labels)):
