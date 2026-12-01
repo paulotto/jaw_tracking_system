@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from matplotlib.axes import Axes
 
-from typing import List, Dict, Tuple, Optional, Union
+from typing import Any, List, Dict, Tuple, Optional, Union
 
 from scipy.signal import savgol_filter
 from scipy.spatial.transform import Rotation as R
@@ -1280,11 +1280,81 @@ def relative_rotation(
 # ============================================================================
 
 
+# Datasets of an exported trajectory group that are not per-row extras.
+_TRAJECTORY_DATASETS = ("translations", "rotations", "transformations")
+
+
+def is_trajectory_group(obj: Any) -> bool:
+    """True for an HDF5 group written by JTS (``translations`` and ``rotations`` datasets)."""
+    return isinstance(obj, h5py.Group) and all(
+        isinstance(obj.get(name), h5py.Dataset) for name in ("translations", "rotations")
+    )
+
+
+def find_trajectory_groups(
+    h5: Union[h5py.File, h5py.Group], parent: Optional[str] = None
+) -> List[str]:
+    """
+    Paths of the JTS trajectory groups in an open HDF5 file.
+
+    A plain export (``jaw_motion.h5``) has its trajectories at the root, a
+    multimodal session written with ``output.hdf5_append_group`` has them
+    under that group, for example ``jts/T_model_origin_mand_landmark_t``.
+    Other groups and datasets of the file (camera data, metadata) are skipped.
+
+    Args:
+        h5: Open file or group
+        parent: Optional path of a trajectory group or of a group that holds
+            trajectory groups (e.g. ``"jts"``). ``None`` searches the whole file.
+
+    Returns:
+        Paths relative to the file root, without a leading ``/``, in file order.
+        Empty if ``parent`` does not exist or holds no trajectory group.
+    """
+    root = h5
+    if parent:
+        root = h5.get(parent.strip("/"))
+        if root is None:
+            return []
+    if is_trajectory_group(root):
+        return [root.name.lstrip("/")]
+    if not isinstance(root, h5py.Group):
+        return []
+    found: List[str] = []
+
+    def _visit(name: str, obj: Any) -> None:
+        if is_trajectory_group(obj):
+            found.append(obj.name.lstrip("/"))
+
+    root.visititems(_visit)
+    return found
+
+
+def _frame_datasets_of(group: h5py.Group, n: int) -> Dict[str, np.ndarray]:
+    """Per-row datasets of a trajectory group (``source_frame``, ``valid``, ``t_master_us``, extras)."""
+    out: Dict[str, np.ndarray] = {}
+    for name, obj in group.items():
+        if (
+            not isinstance(obj, h5py.Dataset)
+            or name in _TRAJECTORY_DATASETS
+            or "_derivative_order_" in name
+            or obj.ndim < 1
+            or obj.shape[0] != n
+        ):
+            continue
+        out[name] = obj[()]
+    return out
+
+
 def inspect_hdf5(
     filename: Union[str, Path], verbose: bool = True
 ) -> Dict[str, Dict[str, any]]:  # type: ignore
     """
     Inspect an HDF5 file and return comprehensive information about its contents.
+
+    Reports the JTS trajectory groups (see :func:`find_trajectory_groups`), so a
+    multimodal ``session.h5`` lists ``jts/T_model_origin_mand_landmark_t`` and
+    skips the other groups of the session.
 
     Args:
         filename: Path to HDF5 file
@@ -1318,7 +1388,11 @@ def inspect_hdf5(
                 print("File-level Config: Available")
             print()
 
-        for group_name in f.keys():
+        group_names = find_trajectory_groups(f)
+        if verbose and not group_names:
+            print("No JTS trajectory groups (translations and rotations) found.\n")
+
+        for group_name in group_names:
             group = f[group_name]
             group_info = {}
 
@@ -1415,11 +1489,16 @@ def load_hdf5_transformations(
 
     Args:
         filename: Path to HDF5 file
-        group_name: Specific group to load (None = load all groups)
+        group_name: Trajectory group to load, or a group holding trajectory
+            groups such as ``"jts"`` of a multimodal ``session.h5``
+            (None = every trajectory group of the file, see
+            :func:`find_trajectory_groups`)
         as_matrices: If True, convert quaternions to rotation matrices
 
     Returns:
-        Dictionary containing transformation data:
+        Dictionary keyed by the group path (``"T_model_origin_mand_landmark_t"``
+        in ``jaw_motion.h5``, ``"jts/T_model_origin_mand_landmark_t"`` in a
+        ``session.h5``) containing transformation data:
         {
             'group_name': {
                 'transformations': np.ndarray (N, 4, 4) - Homogeneous transformation matrices
@@ -1433,6 +1512,14 @@ def load_hdf5_transformations(
                     - Translational: 'translational_velocity', 'translational_acceleration'
                     - Rotational: 'angular_velocity', 'angular_acceleration'
                     - Generic (for backward compatibility): 'velocity', 'acceleration'
+                'frame_data': dict - Per-row datasets of the group, each (N,):
+                    - 'source_frame': frame index in the data source, -1 for
+                      synthetic transition rows
+                    - 'valid': True for rows with a measured pose
+                    - 't_master_us': acquisition time in microseconds (camera
+                      source only), NaN for synthetic rows
+                    - extra datasets of ``JawMotionAnalysis.frame_datasets``
+                  Files written before JTS 1.2.0 have none of them.
             }
         }
 
@@ -1460,13 +1547,19 @@ def load_hdf5_transformations(
     results = {}
 
     with h5py.File(filename, "r") as f:
-        groups_to_load = [group_name] if group_name else list(f.keys())
+        groups_to_load = find_trajectory_groups(f, group_name)
+        if group_name and not groups_to_load:
+            if group_name.strip("/") not in f:
+                logger.warning(f"Group '{group_name}' not found in HDF5 file")
+            else:
+                raise ValueError(
+                    f"Group '{group_name}' is not a trajectory group (translations and "
+                    f"rotations datasets) and holds none"
+                )
+        elif not groups_to_load:
+            logger.warning(f"No JTS trajectory groups found in {filename}")
 
         for gname in groups_to_load:
-            if gname not in f:
-                logger.warning(f"Group '{gname}' not found in HDF5 file")
-                continue
-
             group = f[gname]
             data = {}
 
@@ -1564,6 +1657,9 @@ def load_hdf5_transformations(
                 # Provide empty dict for consistent interface
                 data["derivatives"] = {}
 
+            # Per-row datasets (source_frame, valid, t_master_us, extras)
+            data["frame_data"] = _frame_datasets_of(group, len(data["translations"]))
+
             results[gname] = data
 
             logger.info(
@@ -1587,7 +1683,8 @@ def visualize_hdf5_trajectory(
 
     Args:
         filename: Path to HDF5 file
-        group_name: Specific group to visualize (None = first group)
+        group_name: Trajectory group to visualize, or a parent group such as
+            ``"jts"`` (None or a parent = its first trajectory group)
         frame_step: Plot coordinate frame every N frames
         show_frames: Whether to show coordinate frames along trajectory
         frame_scale: Scale factor for coordinate frame arrows (None = auto-calculate as 3% of trajectory range)
@@ -1607,12 +1704,11 @@ def visualize_hdf5_trajectory(
     if not data:
         raise ValueError(f"No data loaded from {filename}")
 
-    # Use first group if not specified
-    if group_name is None:
+    # First trajectory group if none is named or a parent group (e.g. "jts") is named
+    if group_name is None or group_name.strip("/") not in data:
         group_name = list(data.keys())[0]
-
-    if group_name not in data:
-        raise ValueError(f"Group '{group_name}' not found in loaded data")
+    else:
+        group_name = group_name.strip("/")
 
     group_data = data[group_name]
     T_t = group_data["transformations"]
@@ -1741,7 +1837,8 @@ def compare_hdf5_trajectories(
 
     Args:
         filename: Path to HDF5 file
-        group_names: List of groups to compare (None = all groups)
+        group_names: List of trajectory groups to compare, as paths in the
+            file (None = all trajectory groups)
         component: What to plot:
             - 'translations' - X, Y, Z translations
             - 'rotations_euler' - Roll, Pitch, Yaw

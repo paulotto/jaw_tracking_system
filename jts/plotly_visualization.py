@@ -71,7 +71,12 @@ class JawMotionVisualizer:
         logger.info(f"Loading data from {self.hdf5_path}")
 
         with h5py.File(self.hdf5_path, 'r') as f:
-            for group_name in f.keys():
+            # Trajectory groups only: a multimodal session.h5 holds them under
+            # its append group (e.g. jts/T_model_origin_mand_landmark_t).
+            group_names = hlp.find_trajectory_groups(f)
+            if not group_names:
+                logger.warning(f"No JTS trajectory groups found in {self.hdf5_path}")
+            for group_name in group_names:
                 group = f[group_name]
 
                 # Load translations

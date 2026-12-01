@@ -128,7 +128,9 @@ class JawMotionPrecisionAnalyzer:
 
         Args:
             filename: Path to HDF5 file
-            group_name: Specific group to load. If None, loads first available group.
+            group_name: Trajectory group to load, or a group holding trajectory
+                groups (e.g. ``"jts"`` of a multimodal ``session.h5``). If None or
+                a parent group, loads the first trajectory group.
 
         Returns:
             Tuple containing:
@@ -147,13 +149,15 @@ class JawMotionPrecisionAnalyzer:
         logger.info(f"Loading data from: {filename}")
 
         with h5py.File(filename, 'r') as f:
-            # Get group name
-            if group_name is None:
-                group_names = list(f.keys())
-                if not group_names:
-                    raise ValueError("No data groups found in HDF5 file")
-                group_name = group_names[0]
-                logger.info(f"Using first available group: {group_name}")
+            # Trajectory group: the named one, else the first one in the file or
+            # under the named parent group (e.g. "jts" of a session.h5)
+            group_names = hlp.find_trajectory_groups(f, group_name)
+            if not group_names:
+                where = f"under '{group_name}'" if group_name else "in HDF5 file"
+                raise ValueError(f"No trajectory group (translations, rotations) found {where}")
+            if group_name is None or group_names[0] != group_name.strip('/'):
+                logger.info(f"Using trajectory group: {group_names[0]}")
+            group_name = group_names[0]
 
             group = f[group_name]
 
