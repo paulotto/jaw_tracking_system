@@ -117,3 +117,44 @@ def test_relative_transforms_keep_nan_frames():
 
     avg = qtm.QualysisData.compute_average_transformations([rb1, rb2], [(0, N - 1)])
     np.testing.assert_allclose(avg[f"0-{N - 1}"]["A-B"][:3, 3], [1.0, 2.0, 3.0])
+
+
+def test_load_qtm_mat_file(tmp_path):
+    """
+    Test loading a QTM-like .mat file written with scipy.io.savemat:
+    - The (1, 1) header fields (StartFrame, Frames, FrameRate) become Python
+      scalars, also with NumPy >= 2.4 where int() of a (1, 1) array raises.
+    - Positions, rotations and NaN frames of the rigid bodies survive the round trip.
+    """
+    from scipy.spatial.transform import Rotation as R
+    from .synthetic_qtm import write_qtm_mat
+
+    n = 12
+    pos = np.arange(n * 3, dtype=float).reshape(n, 3)
+    rot = R.from_euler("xyz", np.column_stack([np.linspace(0, 1, n)] * 3)).as_matrix()
+    pos[4] = np.nan
+    rot[4] = np.nan
+    path = tmp_path / "rec.mat"
+    write_qtm_mat(path, {"A": (pos, rot), "B": (np.zeros((n, 3)), np.tile(np.eye(3), (n, 1, 1)))},
+                  frame_rate=200.0, start_frame=1)
+
+    data = qtm.QualysisData(str(path))
+    assert data.frames == n and isinstance(data.frames, int)
+    assert data.start_frame == 1 and isinstance(data.start_frame, int)
+    assert data.frame_rate == 200.0 and isinstance(data.frame_rate, float)
+    assert list(data.rigid_bodies) == ["A", "B"]
+    np.testing.assert_allclose(data.rigid_bodies["A"].positions, pos)
+    np.testing.assert_allclose(data.rigid_bodies["A"].rotations, rot, atol=1e-12)
+    assert np.isnan(data.rigid_bodies["A"].rotations[4]).all()
+
+
+def test_scalar_helper():
+    """Test qtm._scalar on the shapes loadmat returns (0-d, (1,), (1, 1), nested object)."""
+    assert qtm._scalar(np.array([[3.0]])) == 3.0
+    assert qtm._scalar(np.array([7])) == 7
+    obj = np.empty((1, 1), dtype=object)
+    obj[0, 0] = np.array([[5.0]])
+    assert qtm._scalar(obj) == 5.0
+    assert qtm._scalar(2.5) == 2.5
+    with pytest.raises(ValueError):
+        qtm._scalar(np.array([1.0, 2.0]))

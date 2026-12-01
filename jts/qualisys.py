@@ -34,6 +34,23 @@ from . import helper as hlp
 logger = hlp.setup_logger(__name__)
 
 
+def _scalar(value: Any) -> Any:
+    """Return the single element of a MATLAB scalar as loaded by ``loadmat``.
+
+    ``loadmat`` returns scalars as ``(1, 1)`` arrays, struct fields as object
+    arrays holding such arrays. ``int()`` and ``float()`` of an array with
+    ``ndim > 0`` raise from NumPy 2.4 on, so unwrap to a NumPy scalar first.
+
+    Raises:
+        ValueError: If ``value`` holds more than one element.
+    """
+    while isinstance(value, np.ndarray):
+        if value.size != 1:
+            raise ValueError(f"Expected a MATLAB scalar, got an array of shape {value.shape}")
+        value = value.reshape(-1)[0]
+    return value
+
+
 @dataclass
 class RigidBody:
     """Represents a rigid body tracked by the Qualisys motion capture system."""
@@ -111,9 +128,9 @@ class QualysisData:
         # Extract basic properties
         self.orig_filename = main_data['File']  # type: ignore
         self.timestamp = main_data['Timestamp']  # type: ignore
-        self.start_frame = int(main_data['StartFrame'])  # type: ignore
-        self.frames = int(main_data['Frames'])  # type: ignore
-        self.frame_rate = float(main_data['FrameRate'])  # type: ignore
+        self.start_frame = int(_scalar(main_data['StartFrame']))  # type: ignore
+        self.frames = int(_scalar(main_data['Frames']))  # type: ignore
+        self.frame_rate = float(_scalar(main_data['FrameRate']))  # type: ignore
         self.trajectories = main_data['Trajectories']  # type: ignore
 
         # Parse rigid bodies
@@ -125,7 +142,7 @@ class QualysisData:
     def _parse_rigid_bodies(self, rigid_body_data: Any) -> Dict[str, RigidBody]:
         """Parse rigid body data from mat file structure."""
         rigid_bodies = {}
-        num_bodies = int(rigid_body_data['Bodies'][0][0][0][0])
+        num_bodies = int(_scalar(rigid_body_data['Bodies']))
 
         for n in range(num_bodies):
             rb = RigidBody(
