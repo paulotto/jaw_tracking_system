@@ -446,7 +446,8 @@ class MotionCaptureData(ABC):
         The HDF5 export writes these times as the per-row dataset
         ``t_master_us`` (the name of the timestamps in the camera files).
         Sources without per-frame timestamps return ``None``. The export then
-        writes no time dataset and differentiates against ``row / sample_rate``.
+        writes no time dataset and differentiates against
+        ``source_frame / sample_rate``.
         """
         return None
 

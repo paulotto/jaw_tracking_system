@@ -124,3 +124,44 @@ def test_csv_matches_hdf5_units(tmp_path, monkeypatch):
         np.testing.assert_allclose(csv[:, :3], g["translations"][()])
     np.testing.assert_allclose(csv[:, 1], 0.25)
     assert pytest.approx(0.012) == float(np.median(np.diff(csv[:, 0]) * RATE))
+
+
+def test_derivatives_use_source_frames_without_master_time(tmp_path):
+    """Connected intervals of a source without timestamps (Qualisys): two
+    bridge rows span 90 missing frames. ``source_frame / sample_rate`` gives
+    12 mm/s there, the row index would give 45 times that.
+    """
+    k = np.r_[np.arange(0, 10), [-1, -1], np.arange(100, 110)]
+    t_s = np.r_[np.arange(0, 10), [9 + 91 / 3, 9 + 2 * 91 / 3], np.arange(100, 110)] / RATE
+    _store(tmp_path / "d.h5", _constant_velocity(t_s), {"source_frame": k})
+    with h5py.File(tmp_path / "d.h5", "r") as f:
+        g = f["g"]
+        assert g.attrs["derivative_time_basis"] == "source_frame"
+        np.testing.assert_allclose(g["translational_derivative_order_1"][:, 0], 0.012, rtol=1e-6)
+        np.testing.assert_allclose(g["translational_derivative_order_2"][()], 0.0, atol=1e-9)
+
+
+def test_derivative_time_axis_bases():
+    """t_master_us wins over source_frame, which wins over the row index."""
+    frames = np.array([5, 6, -1, 9, 10])
+    t, basis = hlp.derivative_time_axis(5, 10.0, source_frame=frames)
+    assert basis == "source_frame"
+    np.testing.assert_allclose(t, [0.0, 0.1, 0.25, 0.4, 0.5])
+    t, basis = hlp.derivative_time_axis(5, 10.0, t_master_us=np.arange(5) * 2e5, source_frame=frames)
+    assert basis == "t_master_us"
+    np.testing.assert_allclose(t, np.arange(5) * 0.2)
+    t, basis = hlp.derivative_time_axis(3, 10.0)
+    assert basis == "sample_rate"
+    np.testing.assert_allclose(t, [0.0, 0.1, 0.2])
+    # Not increasing (e.g. intervals listed out of order): fall back to the row index.
+    t, basis = hlp.derivative_time_axis(3, 10.0, source_frame=np.array([7, 3, 4]))
+    assert basis == "sample_rate"
+
+
+def test_derivative_time_axis_warns_without_sample_rate(caplog):
+    for rate in (0, None):
+        caplog.clear()
+        t, basis = hlp.derivative_time_axis(3, rate)
+        assert basis == "sample_rate"
+        np.testing.assert_allclose(t, [0.0, 1.0, 2.0])
+        assert any("sample rate" in r.getMessage() for r in caplog.records)

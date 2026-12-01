@@ -920,8 +920,9 @@ def store_transformations(
             are replaced.
         frame_datasets: Optional per-trajectory dict of per-row datasets written
             into the group (e.g. ``t_master_us`` with NaN for synthetic frames,
-            ``source_frame``, ``valid``). ``t_master_us`` also sets the time
-            spacing of the derivatives.
+            ``source_frame``, ``valid``). ``t_master_us``, or else
+            ``source_frame``, also sets the time spacing of the derivatives
+            (see :func:`derivative_time_axis`).
     """
     import datetime
 
@@ -1054,32 +1055,71 @@ def _store_single_transformation(
 
     # Compute and store derivatives if requested
     if derivative_order > 0:
-        t_us = (frame_data or {}).get("t_master_us")
-        time_s, basis = derivative_time_axis(len(T_t), sample_rate, t_us)
+        frame_data = frame_data or {}
+        time_s, basis = derivative_time_axis(
+            len(T_t), sample_rate, frame_data.get("t_master_us"), frame_data.get("source_frame")
+        )
         group.attrs["derivative_time_basis"] = basis
         _store_derivatives(group, T_t, store_as_quaternion, derivative_order,
                            time_s=time_s, scale_factor=scale_factor, unit=unit or "mm")
 
 
 def derivative_time_axis(
-    n: int, sample_rate: float, t_master_us: Optional[np.ndarray] = None
+    n: int, sample_rate: Optional[float], t_master_us: Optional[np.ndarray] = None,
+    source_frame: Optional[np.ndarray] = None,
 ) -> Tuple[np.ndarray, str]:
     """
     Sample times in seconds for differentiating an exported trajectory.
 
-    Uses the per-row ``t_master_us`` when given (NaN rows -- synthetic
-    transition frames -- are interpolated between their real neighbours),
-    otherwise ``row / sample_rate``. Returns ``(time_s, basis)``.
+    The first usable basis wins.
+
+    1. ``t_master_us``, the per-row acquisition time of sources with
+       timestamps (basis ``"t_master_us"``).
+    2. ``source_frame / sample_rate``, the frame index in the data source
+       (basis ``"source_frame"``). Rows of connected intervals are then
+       spaced by the frames between them and not by one row.
+    3. ``row / sample_rate`` (basis ``"sample_rate"``).
+
+    Synthetic transition rows (NaN time, source frame ``-1``) are placed by
+    linear interpolation between their real neighbours. A basis whose times
+    do not increase strictly is skipped.
+
+    Returns:
+        ``(time_s, basis)`` with ``time_s[0] == 0``.
     """
+    valid_rate = sample_rate is not None and np.isfinite(sample_rate) and sample_rate > 0
+    hz = float(sample_rate) if valid_rate else 1.0
+
+    def _filled(values: np.ndarray, missing: np.ndarray, step: float) -> Optional[np.ndarray]:
+        values = np.asarray(values, dtype=np.float64).reshape(-1)
+        ok = ~missing
+        if values.shape[0] != n or ok.sum() < 2:
+            return None
+        idx = np.arange(n, dtype=np.float64)
+        filled = np.interp(idx, idx[ok], values[ok])
+        # Synthetic rows before the first or after the last real row: nominal spacing.
+        first, last = np.flatnonzero(ok)[[0, -1]]
+        filled[:first] = values[first] - step * (first - idx[:first])
+        filled[last + 1:] = values[last] + step * (idx[last + 1:] - last)
+        return filled if np.all(np.diff(filled) > 0) else None
+
     if t_master_us is not None:
         t = np.asarray(t_master_us, dtype=np.float64).reshape(-1)
-        ok = np.isfinite(t)
-        if t.shape[0] == n and ok.sum() >= 2:
-            idx = np.arange(n, dtype=np.float64)
-            filled = np.interp(idx, idx[ok], t[ok])
-            if np.all(np.diff(filled) > 0):
-                return (filled - filled[0]) * 1e-6, "t_master_us"
-    hz = float(sample_rate) if sample_rate and sample_rate > 0 else 1.0
+        filled = _filled(t, ~np.isfinite(t), 1e6 / hz)
+        if filled is not None:
+            return (filled - filled[0]) * 1e-6, "t_master_us"
+
+    if not valid_rate:
+        logger.warning(
+            f"No valid sample rate ({sample_rate!r}); derivatives use 1 s per frame"
+        )
+
+    if source_frame is not None:
+        frames = np.asarray(source_frame, dtype=np.float64).reshape(-1)
+        filled = _filled(frames, ~(np.isfinite(frames) & (frames >= 0)), 1.0)
+        if filled is not None:
+            return (filled - filled[0]) / hz, "source_frame"
+
     return np.arange(n, dtype=np.float64) / hz, "sample_rate"
 
 
