@@ -759,6 +759,12 @@ class JawMotionAnalysis:
         elif not keep:
             plt.close(fig)
 
+    def _keep_for_saving(self, fig: 'plt.Figure', filename: str, keep: bool) -> None:
+        """Show or close ``fig`` and, with ``keep``, hold it open for :meth:`_save_plots`."""
+        self._show_or_close(fig, keep=keep)
+        if keep:
+            self._figures_to_save.append((fig, filename, 'png'))
+
     def analyze_sub_experiments(self) -> Dict[str, np.ndarray]:
         """
         Analyze individual sub-experiments defined in configuration.
@@ -1319,6 +1325,8 @@ class JawMotionAnalysis:
 
         if not hasattr(self, '_figures_to_save'):
             self._figures_to_save = []
+        # Figures stay open for _save_plots only if output.save_plots writes them
+        keep = bool(self.config.get('output', {}).get('save_plots', False))
 
         if not viz_config.get('final_trajectory', True):
             logger.info("ℹ Final trajectory visualization disabled")
@@ -1368,8 +1376,7 @@ class JawMotionAnalysis:
             labels=labels,
             **plot_params
         )
-        self._show_or_close(fig, keep=True)
-        self._figures_to_save.append((fig, 'jaw_motion_all_3d.png', 'png'))
+        self._keep_for_saving(fig, 'jaw_motion_all_3d.png', keep)
 
         # Plot 2D components if configured
         if viz_config.get('plot_2d_components', True):
@@ -1380,8 +1387,7 @@ class JawMotionAnalysis:
                 labels=labels,
                 **plot_params
             )
-            self._show_or_close(fig, keep=True)
-            self._figures_to_save.append((fig, 'jaw_motion_all_2d.png', 'png'))
+            self._keep_for_saving(fig, 'jaw_motion_all_2d.png', keep)
 
         # Plot only the export trajectory if configured
         if viz_config.get('plot_export_only', False) and self.active_trajectory is not None:
@@ -1392,8 +1398,7 @@ class JawMotionAnalysis:
                 labels=[self.active_trajectory_label],
                 **plot_params
             )
-            self._show_or_close(fig, keep=True)
-            self._figures_to_save.append((fig, f'trajectory_export_{self.active_trajectory_label}.png', 'png'))
+            self._keep_for_saving(fig, f'trajectory_export_{self.active_trajectory_label}.png', keep)
 
     def analyze_motion(self) -> Dict[str, np.ndarray]:
         """
@@ -1632,7 +1637,10 @@ class JawMotionAnalysis:
                 except Exception as e:
                     logger.warning(f"Failed to save TikZ for {out_path}: {e}")
 
-        # Optionally clear after saving
+        # The figures are written, so they are closed (a batch of runs in one
+        # process would otherwise keep every figure open)
+        for fig, _fname, _ftype in self._figures_to_save:
+            plt.close(fig)
         self._figures_to_save.clear()
 
     def run_analysis(self) -> Dict[str, np.ndarray]:

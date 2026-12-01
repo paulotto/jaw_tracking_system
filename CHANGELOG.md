@@ -230,6 +230,9 @@ following outputs and behaviors change.
   with `KeyError: 'relative_motion'`.
 - The split examples in the docstring and in `docs/HDF5_ANALYSIS.md` referred to a config file
   that is not part of the package. They use `config/config.json`.
+- With `show_plots: false`, every run kept its three final trajectory figures open, so a batch
+  of runs in one process collected open figures. They are now closed once `output.save_plots`
+  has written them, and right away without `save_plots`.
 - `plot_trajectories()` failed without `axes_label_fontsize` (a configuration without
   `plot_style`).
 - `derivative_time_axis()` warns when the sample rate is missing or zero, and the export writes

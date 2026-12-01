@@ -127,8 +127,8 @@ def test_cli_honors_show_plots_and_use_tex_font(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "argv", ["jts-analysis", str(cfg_path)])
     core.main()
     assert calls == {"show": 0, "tex": 1}
-    # Only the figures kept for saving stay open (3D, 2D and export plot).
-    assert len(plt.get_fignums()) - open_before <= 3
+    # The figures kept for saving are closed once they are written.
+    assert len(plt.get_fignums()) == open_before
     plt.close("all")
     out = Path(config["output"]["directory"])
     assert any(out.rglob("*.png"))
@@ -190,3 +190,23 @@ def test_commented_example_in_config_readme_has_the_template_layout():
     template = json.loads(TEMPLATE.read_text())
     assert _key_paths(template) - _key_paths(example) == set()
     assert _key_paths(example) - _key_paths(template) == {"output.hdf5_append_group"}
+
+
+@pytest.mark.parametrize("save_plots", [False, True])
+def test_runs_leave_no_figure_open(monkeypatch, tmp_path, save_plots):
+    """Two runs in one process with show_plots false leave no figure open."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from jts import core
+
+    _record_show_and_tex(monkeypatch)
+    plt.close("all")
+    config = template_session(tmp_path)
+    config["visualization"]["show_plots"] = False
+    config["output"]["save_plots"] = save_plots
+    for _ in range(2):
+        core.JawMotionAnalysis(json.loads(json.dumps(config))).run_analysis()
+        assert plt.get_fignums() == []
+    out = Path(config["output"]["directory"])
+    assert any(out.rglob("*.png")) == save_plots
