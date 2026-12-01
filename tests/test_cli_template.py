@@ -210,3 +210,40 @@ def test_runs_leave_no_figure_open(monkeypatch, tmp_path, save_plots):
         assert plt.get_fignums() == []
     out = Path(config["output"]["directory"])
     assert any(out.rglob("*.png")) == save_plots
+
+
+@pytest.mark.parametrize("where, message", [
+    ("calibration", r"Calibration interval of 'incisor_mand' \(mandibular\) \[30000, 30100\] does "
+                    r"not lie in the recording, which has 27500 frames"),
+    ("experiment", r"Experiment interval \(analysis.experiment.frame_interval\) \[28000, 29000\] "
+                   r"does not lie in the recording, which has 27500 frames"),
+])
+def test_intervals_outside_the_recording_are_named(tmp_path, where, message):
+    from jts import core
+
+    config = template_session(tmp_path)
+    config["visualization"]["show_plots"] = False
+    if where == "calibration":
+        point = config["analysis"]["calibration"]["mandibular"]["points"][0]
+        point["name"] = "incisor_mand"
+        point["frame_interval"] = [30000, 30100]
+    else:
+        config["analysis"]["experiment"]["frame_interval"] = [28000, 29000]
+        config["analysis"]["experiment"]["use_sub_experiments"] = False
+    with pytest.raises(ValueError, match=message):
+        core.JawMotionAnalysis(config).run_analysis()
+
+
+def test_interval_ending_after_the_recording_is_cut_with_a_warning(tmp_path, caplog):
+    import logging
+    from jts import core
+
+    config = template_session(tmp_path)
+    config["visualization"]["show_plots"] = False
+    config["analysis"]["experiment"]["use_sub_experiments"] = False
+    config["analysis"]["experiment"]["frame_interval"] = [27000, 27600]
+    analysis = core.JawMotionAnalysis(config)
+    with caplog.at_level(logging.WARNING):
+        analysis.run_analysis()
+    assert "ends after the last frame of the recording (27500 frames)" in caplog.text
+    np.testing.assert_array_equal(analysis.source_frames, np.arange(27000, 27500))

@@ -759,6 +759,36 @@ class JawMotionAnalysis:
         elif not keep:
             plt.close(fig)
 
+    def _check_interval(self, interval: FrameInterval, what: str) -> None:
+        """
+        Check a configured frame interval against the loaded recording.
+
+        An interval whose end lies beyond the last frame is used up to the last
+        frame, with a warning. Streaming sources and sources without a frame
+        count are not checked.
+
+        Raises:
+            ValueError: If the interval starts after its end, before frame 0
+                or after the last frame of the recording.
+        """
+        start, end = int(interval.start), int(interval.end)
+        if start > end:
+            raise ValueError(f"{what} [{start}, {end}] starts after its end")
+        total = getattr(self.motion_data, 'total_frames', None)
+        if not isinstance(total, (int, np.integer)) or total <= 0:
+            return
+        last = int(total) - 1
+        if start < 0 or start > last:
+            raise ValueError(
+                f"{what} [{start}, {end}] does not lie in the recording, which has "
+                f"{total} frames (0 to {last})"
+            )
+        if end > last:
+            logger.warning(
+                f"{what} [{start}, {end}] ends after the last frame of the recording "
+                f"({total} frames), frames {start} to {last} are used"
+            )
+
     def _keep_for_saving(self, fig: 'plt.Figure', filename: str, keep: bool) -> None:
         """Show or close ``fig`` and, with ``keep``, hold it open for :meth:`_save_plots`."""
         self._show_or_close(fig, keep=keep)
@@ -795,6 +825,8 @@ class JawMotionAnalysis:
 
             # Process this sub-experiment
             try:
+                for iv in intervals:
+                    self._check_interval(iv, f"Interval of sub-experiment '{name}'")
                 trajectory = self._process_sub_experiment(name, intervals)
                 sub_trajectories[name] = trajectory
                 logger.info(f"✓ Processed {name}: {trajectory.shape[0]} frames")
@@ -903,6 +935,9 @@ class JawMotionAnalysis:
                     end=point_config['frame_interval'][1],
                     name=point_config['name']
                 )
+                self._check_interval(
+                    interval, f"Calibration interval of '{point_config['name']}' ({calib_type})"
+                )
 
                 # Compute average transformation during calibration
                 avg_transforms = qtm.QualysisData.compute_average_transformations(
@@ -988,6 +1023,8 @@ class JawMotionAnalysis:
                             combined_intervals.append(
                                 FrameInterval(interval_data[0], interval_data[1], sub_name)
                             )
+                for iv in combined_intervals:
+                    self._check_interval(iv, f"Interval of sub-experiment '{iv.name}'")
 
                 # Process combined intervals
                 processor = MultiIntervalProcessor(
@@ -1048,6 +1085,8 @@ class JawMotionAnalysis:
             end=exp_config['frame_interval'][1],
             name="experiment"
         )
+        if 'Streaming' not in self.motion_data.__class__.__name__:
+            self._check_interval(interval, "Experiment interval (analysis.experiment.frame_interval)")
 
         # Handle both offline (FrameInterval) and streaming (window_size) APIs
         # Check if this is a streaming data source by checking class name
