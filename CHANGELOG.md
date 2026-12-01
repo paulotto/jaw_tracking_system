@@ -116,12 +116,12 @@ following outputs and behaviors change.
   is always written with matplotlib, because Kaleido 1.x has no EPS export.
 - **Optional dependencies** as extras, `jaw-tracking-system[viz]` (plotly, kaleido) and
   `jaw-tracking-system[streaming]` (qtm-rt).
-- **Tests** for the camera source, the trigger grid, interval transitions, smoothing with
-  tracking gaps, export units, HDF5 tools on files with NaN rows and on a `session.h5`, the
-  precision analysis with dropped frames, split files of 1.1.1, the quaternion sign, the
-  inclusive interval convention, the Qualisys `.mat` loader, the messages for missing optional
-  packages and the command line interface on the template configuration (with synthetic
-  recordings).
+- **Tests** for the camera source, the trigger grid and its period fit, interval transitions,
+  smoothing with tracking gaps and through 180 degrees, export units, HDF5 tools on files with
+  NaN rows and on a `session.h5`, the split, the precision analysis with dropped frames, split
+  files of 1.1.1, the quaternion sign, the inclusive interval convention, the Qualisys `.mat`
+  loader, the messages for missing optional packages and the command line interface on the
+  template configuration (with synthetic recordings).
 - `docs/ARUCO_CAMERA.md` and a JTS-MM section in the README.
 
 ### Changed
