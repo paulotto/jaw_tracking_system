@@ -43,7 +43,7 @@ The models for the hardware components are provided as STL files and inside a Fr
 
 ## Hardware
 The hardware components are designed to be low-cost and customizable. The models for the hardware components are 
-provided as STL files and inside a FreeCAD project file. You can find the files in the [models](models) directory.
+provided as STL files and inside a FreeCAD project file. You can find the files in the [models](https://github.com/paulotto/jaw_tracking_system/tree/v1.2.0/models) directory.
 
 The mouthpiece, teeth attachment, headpiece, and digitizing pointer are designed to be 3D-printed. 
 Since it isn't easy to 3D-print a sharp point for the digitizing pointer, a dart point is used, which can be attached 
@@ -52,11 +52,11 @@ For the reflective markers, you can use reflective fibers or reflective tape.
 The headpiece can be attached and fastened to the head using hook-and-loop tape (see [Components](#components)).
 
 ### Components
-| <img src=".resources/images/mouthpiece_render_blender.png" height="80"/> | <img src=".resources/images/mouth_attachement_render_blender.png" height="80"/> | <img src=".resources/images/headpiece_render_blender.png" height="80"/> | <img src=".resources/images/calibration_tool_render_blender.png" height="60"/> |
+| <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/mouthpiece_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/mouth_attachement_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/headpiece_render_blender.png" height="80"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/calibration_tool_render_blender.png" height="60"/> |
 |:------------------------------------------------------------------------:|:-------------------------------------------------------------------------------:|:-----------------------------------------------------------------------:|:------------------------------------------------------------------------------:|
 |                                Mouthpiece                                |                                Teeth attachment                                 |                                Headpiece                                |                               Digitizing pointer                               |
 
-| <img src=".resources/images/2ba_thread_background.png" height="200"/> | <img src=".resources/images/dart_point.png" height="200"/> | <img src=".resources/images/reflective_fiber.png" height="120"/> | <img src=".resources/images/tmp_dental_glue.png" height="120"/> | <img src=".resources/images/hook_and_loop_tape.png" height="100"/> |
+| <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/2ba_thread_background.png" height="200"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/dart_point.png" height="200"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/reflective_fiber.png" height="120"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/tmp_dental_glue.png" height="120"/> | <img src="https://raw.githubusercontent.com/paulotto/jaw_tracking_system/v1.2.0/.resources/images/hook_and_loop_tape.png" height="100"/> |
 |:---------------------------------------------------------------------:|:----------------------------------------------------------:|:----------------------------------------------------------------:|:---------------------------------------------------------------:|:------------------------------------------------------------------:|
 |                              2BA thread                               |                         Dart point                         |                         Reflective fiber                         |                      Temporary dental glue                      |                         Hook-and-loop tape                         | 
 
@@ -81,17 +81,20 @@ python -m pip install -r requirements.txt
 ```
 
 ### Optional Dependencies
+The interactive Plotly viewer (`jts.plotly_visualization`) and real-time streaming from
+Qualisys QTM need extra packages:
 ```bash
-python -m pip install plotly==6.0.1 qtm_rt
+python -m pip install "jaw-tracking-system[viz]"        # plotly, kaleido
+python -m pip install "jaw-tracking-system[streaming]"  # qtm-rt
 ```
 
 ## Quick Start
 
-1. Prepare a configuration JSON file (see [README](config/README.md) for examples).
+1. Prepare a configuration JSON file (see [README](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/README.md) for examples).
 2. Run the analysis pipeline:
 
 ```bash
-python -m jts.core path/to/config.json
+jts-analysis path/to/config.json   # or: python -m jts.core path/to/config.json
 ```
 
 3. Results (trajectories, plots, exports) will be saved to the output directory specified in your config.
@@ -104,7 +107,7 @@ All analysis parameters are specified in a JSON config file. Key sections includ
 - `output`: Output directory, file formats, export options
 - `visualization`: Plotting options
 
-See [config.json](config/config.json) for a template.
+See [config.json](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/config.json) for a template.
 
 ## Setup and Usage
 
@@ -114,21 +117,21 @@ This section describes the complete workflow from hardware assembly to running t
 
 #### 3D Printing the Components
 
-Print the following components from the STL files in the [models/](models) directory:
+Print the following components from the STL files in the [models/](https://github.com/paulotto/jaw_tracking_system/tree/v1.2.0/models) directory:
 
 | Component | STL File | Recommended Material | Notes |
 |-----------|----------|---------------------|-------|
-| Mouthpiece (MTA) | [JTS_Mouth_Marker.stl](models/JTS_Mouth_Marker.stl) | Standard PLA/PETG | Attaches to teeth, must be biocompatible |
-| Teeth Attachment | [JTS_Teeth_Attachment.stl](models/JTS_Teeth_Attachment.stl) | Biocompatible PETG, IBT Resin | Single-use adapter for dental glue |
-| Headpiece (CRA) | [JTS_Head_Marker.stl](models/JTS_Head_Marker.stl) | Biocompatible PETG, IBT Resin | Worn on forehead |
-| Digitizing Pointer (DP) | [JTS_Calibration_Tool.stl](models/JTS_Calibration_Tool.stl) | Standard PLA/PETG | Uses 2BA thread + dart point for sharp tip |
+| Mouthpiece (MTA) | [JTS_Mouth_Marker.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Mouth_Marker.stl) | Standard PLA/PETG | Attaches to teeth, must be biocompatible |
+| Teeth Attachment | [JTS_Teeth_Attachment.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Teeth_Attachment.stl) | Biocompatible PETG, IBT Resin | Single-use adapter for dental glue |
+| Headpiece (CRA) | [JTS_Head_Marker.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Head_Marker.stl) | Biocompatible PETG, IBT Resin | Worn on forehead |
+| Digitizing Pointer (DP) | [JTS_Calibration_Tool.stl](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Calibration_Tool.stl) | Standard PLA/PETG | Uses 2BA thread + dart point for sharp tip |
 
 Since 3D printing a sufficiently sharp point is difficult, the digitizing pointer uses a **dart point** screwed onto a **2BA thread** that attaches to the pointer tip. This provides the precision needed for anatomical landmark digitization.
 
 **Printing recommendations:**
 - Use standard print settings for most components, adjust as needed
 - For the teeth attachment and headpiece, use medical-grade biocompatible materials
-- The FreeCAD project file [JTS_Models.FCStd](models/JTS_Models.FCStd) allows customization
+- The FreeCAD project file [JTS_Models.FCStd](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/models/JTS_Models.FCStd) allows customization
 
 #### Assembly
 
@@ -176,7 +179,7 @@ Left and right are the participant's. Digitize the points in this order. The lan
 coordinate system is placed at the point given by `coordinate_origin_index` (default `0`, the
 incisor), and the registration pairs the `model_points` with the digitized points in list order.
 The `model_points` therefore list the incisor, the left molar and the right molar as well, as in
-the [template](config/config.json).
+the [template](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/config.json).
 
 #### Digitization Process
 
@@ -187,7 +190,7 @@ the [template](config/config.json).
    - Note the frame interval for the configuration file (or record video for later review)
 3. **Record the frame intervals** for each landmark in your config file under `analysis.calibration.mandibular.points` and `analysis.calibration.maxillary.points`
 
-Example configuration (see [config/README.md](config/README.md) for details):
+Example configuration (see [config/README.md](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/README.md) for details):
 ```json
 "mandibular": {
   "rigid_bodies": ["MP", "CT"],
@@ -216,12 +219,13 @@ After calibration, record the jaw movements of interest:
 #### As a Script
 
 ```bash
-python -m jts.core path/to/config.json
+jts-analysis path/to/config.json   # or: python -m jts.core path/to/config.json
 ```
 
 Optional flags:
-- `--verbose` for detailed logging
-- `--plot` to show plots interactively
+- `--verbose`, `-v` for detailed logging
+- `--plot`, `-p` to show plots interactively
+- `--latex` for LaTeX font rendering in the plots (needs a LaTeX installation)
 
 #### As a Library
 
@@ -244,7 +248,7 @@ The pipeline produces:
 
 ### Real-time Streaming (Experimental)
 
-The system supports real-time data streaming via the `streaming` configuration, but this mode has not been fully validated. For robust use, the offline workflow is recommended. See [config/README.md](config/README.md) for streaming configuration options.
+The system supports real-time data streaming via the `streaming` configuration, but this mode has not been fully validated. For robust use, the offline workflow is recommended. See [config/README.md](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/README.md) for streaming configuration options.
 
 ## ArUco Camera Tracking and JTS-MM
 
@@ -258,7 +262,7 @@ tracking file or a multimodal `session.h5`.
 ```
 
 The rigid bodies are `HP`, `MP` and `CT`, as with Qualisys. See
-[docs/ARUCO_CAMERA.md](docs/ARUCO_CAMERA.md) for the file layouts JTS reads and how dropped
+[docs/ARUCO_CAMERA.md](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/ARUCO_CAMERA.md) for the file layouts JTS reads and how dropped
 camera frames are handled.
 
 ## Extending the Framework
@@ -269,15 +273,15 @@ camera frames are handled.
 
 ## Documentation
 
-- **[HDF5 Analysis Guide](docs/HDF5_ANALYSIS.md)** - Complete API reference for HDF5 analysis functions
-- **[HDF5 Quick Start](docs/HDF5_QUICKSTART.md)** - Quick examples and common use cases  
-- **[Configuration Guide](config/README.md)** - JSON configuration file reference
-- **[ArUco Camera Data Source](docs/ARUCO_CAMERA.md)** - Reading JTS-MM camera tracking files
+- **[HDF5 Analysis Guide](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/HDF5_ANALYSIS.md)** - Complete API reference for HDF5 analysis functions
+- **[HDF5 Quick Start](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/HDF5_QUICKSTART.md)** - Quick examples and common use cases  
+- **[Configuration Guide](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/config/README.md)** - JSON configuration file reference
+- **[ArUco Camera Data Source](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/ARUCO_CAMERA.md)** - Reading JTS-MM camera tracking files
 
 ## Examples - Working With the Processed Data
 
 The `examples/` directory contains scripts demonstrating key features. For comprehensive documentation, 
-see **[HDF5 Analysis Guide](docs/HDF5_ANALYSIS.md)** and **[Quick Start](docs/HDF5_QUICKSTART.md)**.
+see **[HDF5 Analysis Guide](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/HDF5_ANALYSIS.md)** and **[Quick Start](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/HDF5_QUICKSTART.md)**.
 
 ### 1. Analyze HDF5 Files
 
@@ -345,7 +349,7 @@ plt.show()
 | `compare_hdf5_trajectories()` | Compare trajectories (translations, rotations, derivatives) |
 | `split_hdf5_by_sub_experiments()` | Split files by frame intervals with auto frame offset |
 
-**📖 For complete API reference and advanced usage, see [HDF5 Analysis Documentation](docs/HDF5_ANALYSIS.md)**
+**📖 For complete API reference and advanced usage, see [HDF5 Analysis Documentation](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/docs/HDF5_ANALYSIS.md)**
 
 ## Directory Structure
 
@@ -372,6 +376,8 @@ jaw_tracking_system/
 ├── examples/
 │   ├── hdf5_analysis_example.py    # HDF5 inspection and visualization
 │   └── split_hdf5_example.py       # Split files by sub-experiments
+├── scripts/
+│   └── bump_version.py             # Version, copyright year and date in all files
 ├── models/                          # 3D-printable hardware models
 │   ├── JTS_Calibration_Tool.stl    # Digitizing pointer
 │   ├── JTS_Head_Marker.stl         # Headpiece with markers
@@ -380,21 +386,26 @@ jaw_tracking_system/
 │   └── JTS_Teeth_Attachment.stl    # Teeth attachment
 ├── tests/                           # Test suite
 │   ├── __init__.py
+│   ├── synthetic_qtm.py            # Synthetic Qualisys .mat files for the tests
 │   ├── test_aruco_camera.py
 │   ├── test_aruco_trigger_grid.py
+│   ├── test_cli_template.py
 │   ├── test_core.py
 │   ├── test_export_units.py
 │   ├── test_hdf5_nan_rows.py
 │   ├── test_helper.py
 │   ├── test_interval_transitions.py
 │   ├── test_precision_analysis.py
+│   ├── test_quaternion_sign.py
 │   ├── test_qualisys.py
+│   ├── test_session_readers.py
 │   └── test_smoothing_gaps.py
 ├── CHANGELOG.md
 ├── CITATION.cff
 ├── LICENSE
 ├── MANIFEST.in
 ├── README.md
+├── pyproject.toml
 ├── requirements.txt
 └── setup.py
 ```
@@ -411,7 +422,7 @@ pytest tests
 
 This project is only intended for research and educational purposes and is licensed under the 
 Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0). 
-See the [LICENSE](./LICENSE) file for details.
+See the [LICENSE](https://github.com/paulotto/jaw_tracking_system/blob/v1.2.0/LICENSE) file for details.
 
 > This license allows you to use, adapt, and distribute the material for **non-commercial** purposes,
 > provided the following conditions are met:
