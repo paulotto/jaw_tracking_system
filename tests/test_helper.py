@@ -13,7 +13,7 @@ This suite includes tests for:
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
-__credits__ = ["Paul-Otto Müller"]
+__credits__ = ["Paul-Otto Müller", "David Stebich"]   # test of the append (test_store_transformations_append_parent_group): David Stebich
 __license__ = "CC BY-NC-SA 4.0"
 __version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"

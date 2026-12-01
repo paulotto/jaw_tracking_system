@@ -46,7 +46,7 @@ and extension points for custom streaming or calibration workflows.
 
 __author__ = "Paul-Otto Müller"
 __copyright__ = "Copyright 2026, Paul-Otto Müller"
-__credits__ = ["JawTrackingSystem (JTS) (c) Paul-Otto Müller"]
+__credits__ = ["JawTrackingSystem (JTS) (c) Paul-Otto Müller", "David Stebich"]   # appending the output into a session.h5 (output.hdf5_append_group): David Stebich
 __license__ = "CC BY-NC-SA 4.0"
 __version__ = "1.2.0"
 __maintainer__ = "Paul-Otto Müller"

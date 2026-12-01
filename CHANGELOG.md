@@ -266,8 +266,12 @@ following outputs and behaviors change.
 
 ### Contributors
 - **David Stebich** wrote the first version of the ArUco camera data source
-  (`jts/aruco_camera.py`), including reading the multimodal JTS-MM `session.h5`, its first
-  tests (`tests/test_aruco_camera.py`), and the static figure export without Chrome
+  (`jts/aruco_camera.py`), including reading the multimodal JTS-MM `session.h5`, and its first
+  tests (`tests/test_aruco_camera.py`). He also wrote the append of the JTS output into a
+  `session.h5` (`output.hdf5_append_group` in `jts/core.py`, the `mode` and `parent_group`
+  arguments of `store_transformations()` in `jts/helper.py`) with its tests in
+  `tests/test_core.py` and `tests/test_helper.py`, the NaN-safe relative transforms and
+  calibration averages (`jts/qualisys.py`), and the static figure export without Chrome
   (`jts/plotly_visualization.py`).
 
 ---
