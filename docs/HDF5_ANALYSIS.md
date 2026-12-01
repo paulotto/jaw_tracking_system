@@ -423,7 +423,10 @@ them under the key `jts/T_model_origin_mand_landmark_t`.
   ω = 2·conj(q)·dq/dt.
 
 Frames without a pose (lost tracking) are stored as NaN rows. `load_hdf5_transformations()`
-returns NaN matrices for them, and the plots show a gap there.
+returns NaN matrices for them, and the plots show a gap there. The derivatives are computed
+over each run of rows with a pose, with one-sided differences at its ends. A frame without a
+pose is therefore NaN in the derivatives as well, but its neighbors are not. A run of a single
+row has no derivative (NaN).
 
 ---
 

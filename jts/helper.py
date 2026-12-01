@@ -1235,7 +1235,7 @@ def compute_derivatives(
         rotations = rotations_to_quaternions(rotations, continuous=True)
 
     # With time_s, np.gradient uses the real (possibly uneven) sample spacing.
-    spacing = () if time_s is None else (np.asarray(time_s, dtype=np.float64),)
+    time_s = None if time_s is None else np.asarray(time_s, dtype=np.float64)
 
     # Compute derivatives
     trans_derivs = []
@@ -1245,17 +1245,34 @@ def compute_derivatives(
     current_rot = rotations
 
     for order in range(derivative_order):
-        if len(T_t) < 2:
-            current_trans = np.full_like(current_trans, np.nan, dtype=np.float64)
-            current_rot = np.full_like(current_rot, np.nan, dtype=np.float64)
-        else:
-            current_trans = np.gradient(current_trans, *spacing, axis=0)
-            current_rot = np.gradient(current_rot, *spacing, axis=0)
+        current_trans = _gradient_by_runs(current_trans, time_s)
+        current_rot = _gradient_by_runs(current_rot, time_s)
 
         trans_derivs.append(current_trans)
         rot_derivs.append(current_rot)
 
     return trans_derivs, rot_derivs
+
+
+def _gradient_by_runs(values: np.ndarray, time_s: Optional[np.ndarray] = None) -> np.ndarray:
+    """
+    ``np.gradient`` along axis 0 over each run of finite rows.
+
+    The edges of a run use one-sided differences, so a frame without a pose
+    makes only its own row NaN and not its neighbors. Runs of a single row
+    have no derivative (NaN). A gap-free array gives the result of a single
+    ``np.gradient`` call.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    out = np.full(values.shape, np.nan)
+    ok = np.isfinite(values).reshape(len(values), -1).all(axis=1)
+    edges = np.flatnonzero(np.diff(np.r_[0, ok.astype(np.int8), 0]))
+    for a, b in zip(edges[::2], edges[1::2]):
+        if b - a < 2:
+            continue
+        spacing = () if time_s is None else (time_s[a:b],)
+        out[a:b] = np.gradient(values[a:b], *spacing, axis=0)
+    return out
 
 
 # Additional utility functions

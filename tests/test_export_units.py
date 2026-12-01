@@ -68,6 +68,26 @@ def test_derivatives_use_master_time_across_gaps(tmp_path):
         assert np.isnan(g["t_master_us"][20])
 
 
+def test_dropped_frames_make_only_their_own_rows_nan(tmp_path):
+    """Each finite run is differentiated with one-sided edges next to a dropped frame."""
+    t_s = np.arange(300) / RATE
+    T = _constant_velocity(t_s)
+    T[::30] = np.nan  # 10 dropped camera frames
+    T[100:102] = np.nan  # a two-frame hole
+    T[150] = T[151] = np.nan
+    T[152] = np.nan
+    T[154] = np.nan  # frame 153 is a run of a single row: no derivative
+    _store(tmp_path / "d.h5", T, {"t_master_us": t_s * 1e6})
+    missing = ~np.isfinite(T[:, 0, 3])
+    with h5py.File(tmp_path / "d.h5", "r") as f:
+        v = f["g/translational_derivative_order_1"][()]
+        a = f["g/translational_derivative_order_2"][()]
+    nan_rows = np.isnan(v).any(axis=1)
+    np.testing.assert_array_equal(np.flatnonzero(nan_rows), np.flatnonzero(missing | (np.arange(300) == 153)))
+    np.testing.assert_allclose(v[~nan_rows, 0], V_MM_S * 0.001, rtol=1e-9)
+    np.testing.assert_allclose(a[~nan_rows, 0], 0.0, atol=1e-9)
+
+
 def test_quaternion_sign_flip_does_not_spike():
     ang = np.linspace(0.0, 0.2, 20)
     T = np.tile(np.eye(4), (20, 1, 1))
