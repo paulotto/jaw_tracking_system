@@ -1,4 +1,4 @@
-from setuptools import setup, find_namespace_packages, find_packages
+from setuptools import setup
 from pathlib import Path
 
 current_dir = Path(__file__).parent
@@ -19,13 +19,13 @@ setup(
     download_url=f"https://github.com/paulotto/jaw_tracking_system/tarball/v{version}",
     license_expression="CC-BY-NC-SA-4.0",
     license_files=["LICENSE"],
-    packages=["jts"], # find_namespace_packages(),
+    packages=["jts"],
     include_package_data=True,
     install_requires=[
         "h5py>=3.12",
         "numpy>=2.2",
         "scipy>=1.14",  # Rotation.as_quat(scalar_first=True)
-        "pandas>=2.2",
+        "pandas>=2.2.2",  # 2.2.0 and 2.2.1 require numpy<2
         "scikit-learn>=1.5",
         "matplotlib>=3.9",
     ],
@@ -38,6 +38,10 @@ setup(
     python_requires=">=3.10",
     classifiers=[
         "Programming Language :: Python :: 3",
+        "Programming Language :: Python :: 3.10",
+        "Programming Language :: Python :: 3.11",
+        "Programming Language :: Python :: 3.12",
+        "Programming Language :: Python :: 3.13",
         "Operating System :: OS Independent",
         "Intended Audience :: Science/Research",
         # "Topic :: Scientific/Engineering :: Medical Science Apps",
@@ -61,6 +65,7 @@ setup(
     project_urls={
         "Source": "https://github.com/paulotto/jaw_tracking_system",
         "Bug Tracker": "https://github.com/paulotto/jaw_tracking_system/issues",
+        "Changelog": "https://github.com/paulotto/jaw_tracking_system/blob/main/CHANGELOG.md",
         "License": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
     },
 )
